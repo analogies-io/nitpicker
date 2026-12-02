@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Nitpicker setup</title>
+<style>
+  body { font: 14px system-ui, sans-serif; max-width: 42em; margin: 1.5em auto; padding: 0 1em; }
+  button, select { font: inherit; padding: .35em .7em; margin: .2em .4em .2em 0; }
+  .row { margin: 1em 0; } code { background: #eee; padding: 0 .25em; }
+  #banner { background: #fff3cd; border: 1px solid #e0b100; padding: .6em .8em; margin: 0 0 1em; font-weight: 600; }
+  #banner.ok { background: #e3f6e5; border-color: #3a9b46; }
+  #status { white-space: pre-wrap; background: #f4f4f4; padding: .6em; }
+</style>
+<div id="banner" role="alert" hidden><span id="banner-text"></span></div>
+<h1>Nitpicker setup</h1>
+<div class="row">
+  <strong>Microphone</strong>: <span id="mic">not granted</span><br>
+  <button id="allow-mic">Grant microphone</button>
+</div>
+<div class="row">
+  <strong>Marker modifier</strong> (modifier + click means "exactly this"):
+  <select id="modifier"></select>
+</div>
+<div class="row">Start and stop recording from the page you want to record: toolbar button or shortcut <code id="shortcut">...</code>.</div>
+<div class="row">
+  <strong>Last recording</strong> (a failed or cancelled download can be repeated until the next recording):<br>
+  <button id="save-again">Save last recording again</button>
+</div>
+<p id="privacy">The zip holds your voice, screenshots and typed text; send it only to the person who asked for it.</p>
+<pre id="status"></pre>
+<script type="module" src="options.js"></script>

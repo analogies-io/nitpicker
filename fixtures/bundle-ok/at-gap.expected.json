@@ -1,0 +1,45 @@
+{
+  "t": 12100,
+  "time": "00:12.1",
+  "url": "http://localhost:9002/pricing",
+  "page": 2,
+  "viewport": {
+    "w": 1280,
+    "h": 800,
+    "dpr": 1
+  },
+  "scroll": {
+    "x": 0,
+    "y": 0
+  },
+  "cursor": null,
+  "stack": [],
+  "near": [],
+  "trail": [
+    {
+      "id": null,
+      "from": 6500,
+      "to": 10800,
+      "page": 1,
+      "hint": "-"
+    },
+    {
+      "id": "e1-30",
+      "from": 10800,
+      "to": 12000,
+      "page": 1,
+      "hint": "[data-section=hero] > a \"Start free trial\" e1-30"
+    },
+    {
+      "id": "e2-5",
+      "from": 12300,
+      "to": 20000,
+      "page": 2,
+      "hint": "[data-section=pricing] > p \"Cena 'planu' (60 min)\" e2-5"
+    }
+  ],
+  "typed": [],
+  "keyframe": null,
+  "crop": null,
+  "segment": null
+}

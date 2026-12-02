@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// bin/replay <bundle | bundle.zip> <time> | --from <time> --to <time> [--headed]
+import { readBundle, formatError } from '../lib/bundle.js';
+import { resolveBundleOrExit } from '../lib/bundle-input.js';
+import { parseTime } from '../lib/at.js';
+import { replay } from '../lib/replay.js';
+
+const USAGE = 'usage: bin/replay <bundle> <time> | bin/replay <bundle> --from <time> --to <time> [--headed]   (time: [h:]mm:ss[.d] or seconds)';
+const args = process.argv.slice(2);
+const headed = args.includes('--headed');
+if (headed) args.splice(args.indexOf('--headed'), 1);
+const take = (name) => {
+  const i = args.indexOf(name);
+  if (i < 0) return undefined;
+  const v = args[i + 1];
+  args.splice(i, 2);
+  return v === undefined ? null : parseTime(v);
+};
+const fromT = take('--from');
+const toT = take('--to');
+const positional = args.length === 2 ? parseTime(args[1]) : undefined;
+const to = toT !== undefined ? toT : positional;
+const bad = args.length < 1 || to === undefined || to === null || fromT === null || (toT !== undefined && args.length !== 1) ||
+  (toT === undefined && args.length !== 2) || (fromT !== undefined && fromT > to);
+if (bad) { console.error(USAGE); process.exit(2); }
+
+const bundle = readBundle(resolveBundleOrExit(args[0]));
+if (bundle.errors.length) { console.error(formatError(bundle.errors[0])); process.exit(1); }
+try {
+  const result = await replay(bundle, {
+    from: fromT ?? 0, to, headed,
+    launchOptions: process.env.NITPICKER_NO_SANDBOX ? { chromiumSandbox: false } : {},
+    onWarning: (w) => console.error(`warning: ${w.message}`),
+  });
+  console.log(JSON.stringify(result));
+} catch (e) {
+  console.error(`replay failed: ${e.message}`);
+  process.exit(1);
+}

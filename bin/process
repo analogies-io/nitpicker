@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// bin/process <bundle-dir | bundle.zip> [--min-dwell ms] [--min-prob p] [--language code|auto]: validate, transcribe if
+// words.json is missing, then rewrite transcript.md and crops/.
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readBundle, formatError } from '../lib/bundle.js';
+import { resolveBundleOrExit } from '../lib/bundle-input.js';
+import { weave } from '../lib/weave.js';
+import { writeCrops } from '../lib/crops.js';
+import { transcribeWithSetup, UsageError } from '../lib/transcribe.js';
+
+const USAGE = 'usage: bin/process <bundle-dir | bundle.zip> [--min-dwell ms] [--min-prob p] [--language code|auto]';
+const args = process.argv.slice(2);
+const opt = (name, def) => {
+  const i = args.indexOf(name);
+  if (i < 0) return def;
+  const v = Number(args[i + 1]);
+  args.splice(i, 2);
+  return v;
+};
+const stringOpt = (name) => {
+  const i = args.indexOf(name);
+  if (i < 0) return undefined;
+  const v = args[i + 1] ?? '';
+  args.splice(i, 2);
+  return v;
+};
+const language = stringOpt('--language');
+const minDwell = opt('--min-dwell', 400);
+const minProb = opt('--min-prob', 0.5);
+if (args.length !== 1 || !Number.isFinite(minDwell) || !Number.isFinite(minProb)) {
+  console.error(USAGE);
+  process.exit(2);
+}
+const dir = resolveBundleOrExit(args[0]);
+
+function load() {
+  const b = readBundle(dir);
+  if (b.errors.length) {
+    console.error(formatError(b.errors[0]));
+    process.exit(1);
+  }
+  return b;
+}
+
+let bundle = load();
+if (!bundle.words) {
+  const audio = join(dir, 'audio.webm');
+  if (!existsSync(audio)) { console.error(`audio.webm: missing, cannot transcribe`); process.exit(1); }
+  try {
+    await transcribeWithSetup({ audio, words: join(dir, 'words.json'), explicit: language, interactive: Boolean(process.stdin.isTTY && process.stderr.isTTY) });
+  } catch (e) {
+    console.error(e.message);
+    process.exit(e instanceof UsageError ? 2 : 1);
+  }
+  bundle = load();
+}
+const { markdown, analysis } = weave(bundle, { minDwell, minProb });
+writeFileSync(join(dir, 'transcript.md'), markdown);
+const crops = await writeCrops(bundle, analysis, dir);
+console.log(`transcript.md written, ${crops.length} crops`);

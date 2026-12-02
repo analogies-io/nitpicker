@@ -1,0 +1,25 @@
+# Example vocabulary for Whisper's initial prompt (transcribe.py).
+# To make your own: copy this file to vocabulary.txt (git ignores it) and edit it. One term per line; lines that start
+# with "#" and empty lines are skipped. transcribe.py reads vocabulary.txt when it exists, else this file.
+# The terms are given to Whisper as a hint for how to spell words it might mishear, so add the section ids and the
+# product words your own pages use.
+header
+footer
+navbar
+sidebar
+hero
+button
+dropdown
+modal
+tooltip
+checkbox
+carousel
+breadcrumb
+pricing
+signup
+login
+dashboard
+tab
+banner
+toggle
+placeholder

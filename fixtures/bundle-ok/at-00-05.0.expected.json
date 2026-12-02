@@ -1,0 +1,110 @@
+{
+  "t": 5000,
+  "time": "00:05.0",
+  "url": "http://localhost:9002/",
+  "page": 1,
+  "viewport": {
+    "w": 1280,
+    "h": 800,
+    "dpr": 1
+  },
+  "scroll": {
+    "x": 0,
+    "y": 120
+  },
+  "cursor": {
+    "vx": 520,
+    "vy": 310,
+    "px": 520,
+    "py": 430,
+    "t": 4950
+  },
+  "stack": [
+    {
+      "id": "e1-20",
+      "parent": "e1-2",
+      "tag": "img",
+      "role": null,
+      "ariaLabel": null,
+      "text": "",
+      "section": "hero",
+      "path": "[data-section=\"hero\"] > img",
+      "idAttr": null,
+      "idGenerated": false,
+      "position": "static",
+      "r": [
+        500,
+        250,
+        400,
+        300
+      ]
+    },
+    {
+      "id": "e1-2",
+      "parent": "e1-1",
+      "tag": "div",
+      "role": null,
+      "ariaLabel": null,
+      "text": "Notes for the whole team, in one place Start free trial",
+      "section": "hero",
+      "path": "[data-section=\"hero\"]",
+      "idAttr": null,
+      "idGenerated": false,
+      "position": "static",
+      "r": [
+        0,
+        0,
+        1280,
+        700
+      ]
+    },
+    {
+      "id": "e1-1",
+      "parent": null,
+      "tag": "body",
+      "role": null,
+      "ariaLabel": null,
+      "text": "",
+      "section": null,
+      "path": "body",
+      "idAttr": null,
+      "idGenerated": false,
+      "position": "static",
+      "r": [
+        0,
+        0,
+        1280,
+        3000
+      ]
+    }
+  ],
+  "near": [],
+  "trail": [
+    {
+      "id": "e1-20",
+      "from": 500,
+      "to": 3000,
+      "page": 1,
+      "hint": "[data-section=hero] > img e1-20"
+    },
+    {
+      "id": "e1-17",
+      "from": 3000,
+      "to": 6500,
+      "page": 1,
+      "hint": "[data-section=hero] > h1 \"Notes for the whole team…\" e1-17"
+    }
+  ],
+  "typed": [],
+  "keyframe": {
+    "file": "keyframes/0001.png",
+    "t": 100
+  },
+  "crop": null,
+  "segment": {
+    "id": "s001",
+    "start": 4200,
+    "end": 6200,
+    "text": "Mam pakiet i przejrzałem go."
+  }
+}

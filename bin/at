@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+import { readBundle, formatError } from '../lib/bundle.js';
+import { resolveBundleOrExit } from '../lib/bundle-input.js';
+import { parseTime, stateAt, markerLines } from '../lib/at.js';
+
+const USAGE = 'usage: bin/at <bundle | bundle.zip> <time> [--min-dwell ms]   (time: [h:]mm:ss[.d] or seconds)\n       bin/at <bundle> --markers   (one line per marker)';
+const args = process.argv.slice(2);
+let minDwell = 400;
+const di = args.indexOf('--min-dwell');
+if (di >= 0) { minDwell = Number(args[di + 1]); args.splice(di, 2); }
+const markersMode = args.includes('--markers');
+if (markersMode) args.splice(args.indexOf('--markers'), 1);
+const t = markersMode ? (args.length === 1 ? 0 : null) : args.length === 2 ? parseTime(args[1]) : null;
+if (t === null || !Number.isFinite(minDwell)) { console.error(USAGE); process.exit(2); }
+
+const bundle = readBundle(resolveBundleOrExit(args[0]));
+if (bundle.errors.length) { console.error(formatError(bundle.errors[0])); process.exit(1); }
+if (markersMode) { console.log(markerLines(bundle, { minDwell }).join('\n')); process.exit(0); }
+console.log(JSON.stringify(stateAt(bundle, t, { minDwell })));

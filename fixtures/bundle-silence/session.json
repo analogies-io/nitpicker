@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "2026-11-26-110000-localhost-9002",
+  "startedAt": "2026-11-26T11:00:00.000Z",
+  "audioStartEpochMs": 1795690800000,
+  "durationMs": 6000,
+  "audio": {
+    "file": "audio.webm",
+    "mimeType": "audio/webm;codecs=opus",
+    "bitsPerSecond": 32000,
+    "channelCount": 1
+  },
+  "lang": "pl",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/158.0.0.0",
+  "startUrl": "http://localhost:9002/",
+  "markerModifier": "Ctrl+Shift",
+  "extensionVersion": "0.1.0"
+}

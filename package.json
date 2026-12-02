@@ -1,0 +1,12 @@
+{
+  "name": "nitpicker",
+  "version": "0.1.0",
+  "description": "Record a feedback session in Chrome (cursor, clicks, speech) and turn it into a bundle a coding agent reads as text and images.",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/analogies-io/nitpicker.git" },
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.2" },
+  "scripts": { "test": "node --test", "pack": "node scripts/pack.mjs" },
+  "dependencies": { "playwright": "1.65.0" }
+}

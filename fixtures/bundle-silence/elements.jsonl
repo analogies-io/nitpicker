@@ -1,0 +1,2 @@
+{"id":"e1-1","parent":null,"tag":"body","role":null,"ariaLabel":null,"text":"","section":null,"path":"body","idAttr":null,"idGenerated":false,"position":"static"}
+{"id":"e1-2","parent":"e1-1","tag":"div","role":null,"ariaLabel":null,"text":"FAQ","section":"faq","path":"[data-section=\"faq\"]","idAttr":null,"idGenerated":false,"position":"static"}

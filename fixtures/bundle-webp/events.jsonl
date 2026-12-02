@@ -1,0 +1,17 @@
+{"t":0,"page":1,"k":"nav","url":"http://localhost:9002/","title":"Strona główna","tab":7}
+{"t":0,"page":1,"k":"env","vw":1280,"vh":800,"dpr":1,"scheme":"light","reducedMotion":false}
+{"t":100,"page":1,"k":"keyframe","file":"keyframes/0001.webp","why":"nav"}
+{"t":3100,"page":1,"k":"down","button":0,"vx":300,"vy":150,"hit":{"id":"e1-17","tag":"h1","text":"Notes for the whole team, in one place","role":null,"ariaLabel":null}}
+{"t":3180,"page":1,"k":"up","button":0,"vx":300,"vy":150,"hit":{"id":"e1-17","tag":"h1","text":"Notes for the whole team, in one place","role":null,"ariaLabel":null}}
+{"t":4000,"page":1,"k":"wheel","vx":300,"vy":150,"dx":0,"dy":120}
+{"t":4400,"page":1,"k":"scroll","x":0,"y":120}
+{"t":4800,"page":1,"k":"key","key":"Enter","mods":""}
+{"t":5100,"page":1,"k":"marker","n":1,"vx":520,"vy":310,"button":0,"stack":[{"id":"e1-20","r":[500,250,400,300]},{"id":"e1-2","r":[0,0,1280,700]},{"id":"e1-1","r":[0,0,1280,3000]}]}
+{"t":5300,"page":1,"k":"keyframe","file":"keyframes/0002.webp","why":"marker"}
+{"t":7000,"page":1,"k":"type","el":"e1-31","inputType":"text","name":"email","chars":5}
+{"t":7500,"page":1,"k":"type","el":"e1-32","inputType":"password","name":null,"chars":null}
+{"t":8000,"page":1,"k":"keyframe","file":"","why":"scroll","error":"capture failed"}
+{"t":11000,"page":1,"k":"marker","n":2,"vx":700,"vy":580,"button":0,"stack":[{"id":"e1-30","r":[650,560,200,48]},{"id":"e1-2","r":[0,0,1280,700]},{"id":"e1-1","r":[0,0,1280,3000]}]}
+{"t":11200,"page":1,"k":"keyframe","file":"keyframes/0003.webp","why":"marker"}
+{"t":12000,"page":2,"k":"nav","url":"http://localhost:9002/pricing","title":"Pricing","tab":7}
+{"t":12200,"page":2,"k":"keyframe","file":"keyframes/0004.webp","why":"nav"}

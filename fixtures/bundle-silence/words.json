@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "model": "large-v3-turbo",
+  "language": "pl",
+  "segments": []
+}

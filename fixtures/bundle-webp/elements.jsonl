@@ -1,0 +1,10 @@
+{"id":"e1-1","parent":null,"tag":"body","role":null,"ariaLabel":null,"text":"","section":null,"path":"body","idAttr":null,"idGenerated":false,"position":"static"}
+{"id":"e1-2","parent":"e1-1","tag":"div","role":null,"ariaLabel":null,"text":"Notes for the whole team, in one place Start free trial","section":"hero","path":"[data-section=\"hero\"]","idAttr":null,"idGenerated":false,"position":"static"}
+{"id":"e1-17","parent":"e1-2","tag":"h1","role":null,"ariaLabel":null,"text":"Notes for the whole team, in one place","section":"hero","path":"[data-section=\"hero\"] > h1","idAttr":null,"idGenerated":false,"position":"static"}
+{"id":"e1-20","parent":"e1-2","tag":"img","role":null,"ariaLabel":null,"text":"","section":"hero","path":"[data-section=\"hero\"] > img","idAttr":null,"idGenerated":false,"position":"static"}
+{"id":"e1-30","parent":"e1-2","tag":"a","role":"button","ariaLabel":null,"text":"Start free trial","section":"hero","path":"[data-section=\"hero\"] > a","idAttr":null,"idGenerated":false,"position":"relative"}
+{"id":"e1-31","parent":"e1-2","tag":"input","role":null,"ariaLabel":"Adres e-mail","text":"","section":"hero","path":"[data-section=\"hero\"] > input:nth-of-type(1)","idAttr":"email","idGenerated":false,"position":"static"}
+{"id":"e1-32","parent":"e1-2","tag":"input","role":null,"ariaLabel":null,"text":"","section":"hero","path":"[data-section=\"hero\"] > input:nth-of-type(2)","idAttr":"j_idt12:pw","idGenerated":true,"position":"static"}
+{"id":"e2-1","parent":null,"tag":"body","role":null,"ariaLabel":null,"text":"","section":null,"path":"body","idAttr":null,"idGenerated":false,"position":"static"}
+{"id":"e2-2","parent":"e2-1","tag":"main","role":null,"ariaLabel":null,"text":"Cena \"planu\" [60 min]","section":"pricing","path":"[data-section=\"pricing\"]","idAttr":null,"idGenerated":false,"position":"static"}
+{"id":"e2-5","parent":"e2-2","tag":"p","role":null,"ariaLabel":null,"text":"Cena \"planu\" [60 min]","section":"pricing","path":"[data-section=\"pricing\"] > p","idAttr":null,"idGenerated":false,"position":"static"}

@@ -1,0 +1,4 @@
+{"t":0,"page":1,"k":"nav","url":"http://localhost:9002/","title":"Strona główna","tab":7}
+{"t":0,"page":1,"k":"env","vw":1280,"vh":800,"dpr":1,"scheme":"light","reducedMotion":false}
+{"t":2000,"page":1,"k":"marker","n":1,"vx":200,"vy":200,"button":0,"stack":[{"id":"e1-2","r":[0,0,1280,500]},{"id":"e1-1","r":[0,0,1280,800]}]}
+{"t":4000,"page":1,"k":"marker","n":2,"vx":900,"vy":700,"button":0,"stack":[{"id":"e1-1","r":[0,0,1280,800]}]}

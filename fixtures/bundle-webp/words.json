@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "model": "large-v3-turbo",
+  "language": "pl",
+  "segments": [
+    {
+      "start": 4.2,
+      "end": 6.2,
+      "words": [
+        {
+          "w": "Mam",
+          "start": 4.2,
+          "end": 4.5,
+          "p": 0.9
+        },
+        {
+          "w": " pakiet",
+          "start": 4.5,
+          "end": 4.9,
+          "p": 0.5
+        },
+        {
+          "w": "i",
+          "start": 4.9,
+          "end": 5,
+          "p": 0.8
+        },
+        {
+          "w": "przejrzałem",
+          "start": 5.2,
+          "end": 5.8,
+          "p": 0.95
+        },
+        {
+          "w": "go.",
+          "start": 5.8,
+          "end": 6.1,
+          "p": 0.49
+        }
+      ]
+    },
+    {
+      "start": 8,
+      "end": 10.5,
+      "words": [
+        {
+          "w": "Teraz",
+          "start": 8,
+          "end": 8.4,
+          "p": 0.9
+        },
+        {
+          "w": "coś",
+          "start": 8.5,
+          "end": 8.8,
+          "p": 0.8
+        },
+        {
+          "w": "innego.",
+          "start": 8.9,
+          "end": 9.5,
+          "p": 0.85
+        }
+      ]
+    },
+    {
+      "start": 14,
+      "end": 16,
+      "words": [
+        {
+          "w": "Cena",
+          "start": 14,
+          "end": 14.4,
+          "p": 0.9
+        },
+        {
+          "w": "jest",
+          "start": 14.5,
+          "end": 14.8,
+          "p": 0.9
+        },
+        {
+          "w": "ok.",
+          "start": 14.9,
+          "end": 15.4,
+          "p": 0.9
+        }
+      ]
+    }
+  ]
+}

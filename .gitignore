@@ -1,0 +1,11 @@
+# Session bundles (audio, screenshots): personal data, never committed
+/.feedback/
+# Scratch output of checks (screenshots, logs)
+/.tmp/
+node_modules/
+# Output of npm run pack
+/dist/
+
+# Internal files (specs, evidence, notes) and the author's own vocabulary: never published
+/private/
+/vocabulary.txt
