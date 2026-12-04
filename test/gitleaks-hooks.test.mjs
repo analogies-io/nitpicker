@@ -91,6 +91,13 @@ test('clean commit, clean push, and ref deletion succeed', { skip }, () => {
     const p = repo.git(['push', '-q', 'origin', 'main']);
     assert.equal(p.status, 0, p.stderr);
 
+    writeFileSync(join(repo.work, 'a2.txt'), 'clean 2\n');
+    assert.equal(repo.git(['add', 'a2.txt']).status, 0);
+    const c2 = repo.git(['commit', '-q', '-m', 'clean 2']);
+    assert.equal(c2.status, 0, c2.stderr);
+    const pInc = repo.git(['push', '-q', 'origin', 'main']);
+    assert.equal(pInc.status, 0, pInc.stderr);
+
     const scratch = repo.git(['push', '-q', 'origin', 'main:scratch']);
     assert.equal(scratch.status, 0, scratch.stderr);
 
@@ -140,6 +147,7 @@ test('pre-push blocks a secret in pushed main and in an earlier commit of a new 
 
     const pMain = repo.git(['push', 'origin', 'main']);
     assert.notEqual(pMain.status, 0);
+    assert.match(pMain.stderr, /gitleaks: secret found, pre-push refused/);
     assert.equal((pMain.stdout + pMain.stderr).includes(SECRET), false, 'raw secret must be redacted from output');
     assert.equal(repo.git(['--git-dir=' + repo.remote, 'rev-parse', 'main']).stdout.trim(), cleanSha);
 
@@ -154,6 +162,8 @@ test('pre-push blocks a secret in pushed main and in an earlier commit of a new 
 
     const pFeat = repo.git(['push', 'origin', 'feature']);
     assert.notEqual(pFeat.status, 0);
+    assert.match(pFeat.stderr, /gitleaks: secret found, pre-push refused/);
+    assert.equal((pFeat.stdout + pFeat.stderr).includes(SECRET), false, 'raw secret must be redacted from output');
     assert.equal(repo.git(['--git-dir=' + repo.remote, 'branch', '--list', 'feature']).stdout.trim(), '');
   } finally {
     repo.cleanup();
@@ -180,6 +190,8 @@ test('pre-push blocks a multi-ref push when the first ref is clean and the secon
 
     const pMulti = repo.git(['push', 'origin', 'clean-branch', 'leaky-branch']);
     assert.notEqual(pMulti.status, 0);
+    assert.match(pMulti.stderr, /gitleaks: secret found, pre-push refused/);
+    assert.equal((pMulti.stdout + pMulti.stderr).includes(SECRET), false, 'raw secret must be redacted from output');
     assert.equal(repo.git(['--git-dir=' + repo.remote, 'branch', '--list', 'leaky-branch']).stdout.trim(), '');
   } finally {
     repo.cleanup();
