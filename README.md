@@ -181,6 +181,28 @@ the cursor (red cross). For any moment run `bin/at <bundle> <mm:ss.d>`; for more
 (`elements.jsonl` is the dictionary of every element id used in the other files). `bin/replay <bundle> <time>` rebuilds the page.
 The skill `.claude/skills/nitpicker-bundle/SKILL.md` has the longer version, including how to group a session into issues.
 
+## Git hooks
+Because primates still paste API keys into tracked files and then act surprised.
+
+`.githooks/` refuses a commit or push that adds a password, API key or token,
+using [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1. Activate it once
+per clone:
+
+```
+git config core.hooksPath .githooks
+```
+
+- `pre-commit` scans the staged changes; `pre-push` scans every commit being
+  pushed, including the whole history of a new branch. Findings name the file
+  and line with the secret redacted.
+- Fail closed: without `gitleaks` on `PATH` the hooks refuse. Install the
+  v8.30.1 release binary from
+  <https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1>.
+- A known fake is suppressed with a `gitleaks:allow` comment on its line.
+- Tests: `npm test` or `node --test test/gitleaks-hooks.test.mjs` (`gitleaks` on
+  `PATH` is required for the scan cases; without it those cases are skipped
+  while the missing-binary, tool-error and version checks still run).
+
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE); the copyright notice is in [NOTICE](NOTICE). Do what you like with it, within
