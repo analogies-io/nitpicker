@@ -2,17 +2,18 @@
 // Pure (no node or chrome APIs): used by the host (lib/bundle.js), the extension writer and the tests.
 // Errors are { file, line, message }; line is 1-based for JSONL files, absent for whole-file errors.
 // COUPLING: the bundle format is read outside this module by bin/process, bin/at, bin/replay and by the coding agent
-// (JSONL files, transcript.md). Extend it (version field, old shape kept), never change it in place.
+// (JSONL files, optional audio.webm when audio is null, comment events, and transcript.md with comments-only or ## Voice + ## Comments).
+// Extend it (version field, old shape kept), never change it in place.
 
 export const SCHEMA_VERSION = 1;
 export const BUNDLE_FILES = ['session.json', 'samples.jsonl', 'events.jsonl', 'elements.jsonl', 'storage.jsonl', 'words.json'];
 export const MODIFIER_ORDER = ['Ctrl', 'Alt', 'Shift', 'Meta'];
 
 const WHY_SAMPLE = ['move', 'timer', 'scroll', 'leave'];
-const WHY_KEYFRAME = ['nav', 'scroll', 'resize', 'dwell', 'marker'];
+const WHY_KEYFRAME = ['nav', 'scroll', 'resize', 'dwell', 'marker', 'comment'];
 const KEYS = ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 export const POSITIONS = ['static', 'relative', 'absolute', 'fixed', 'sticky'];
-const EVENT_KINDS = ['nav', 'env', 'scroll', 'down', 'up', 'wheel', 'key', 'type', 'marker', 'keyframe'];
+const EVENT_KINDS = ['nav', 'env', 'scroll', 'down', 'up', 'wheel', 'key', 'type', 'marker', 'comment', 'keyframe'];
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v) => Number.isInteger(v);
@@ -68,9 +69,9 @@ function checkSession(s, errors) {
   // the speech language is words.json `language`.
   if (!isStr(s.lang) || s.lang === '') bad('lang must be a non-empty string');
   const a = s.audio;
-  if (!isObj(a) || a.file !== 'audio.webm' || !isStr(a.mimeType) || !isNum(a.bitsPerSecond) ||
-      !(a.channelCount === null || isNum(a.channelCount))) {
-    bad('audio must be { file: "audio.webm", mimeType, bitsPerSecond, channelCount }');
+  if (a !== null && (!isObj(a) || a.file !== 'audio.webm' || !isStr(a.mimeType) || !isNum(a.bitsPerSecond) ||
+      !(a.channelCount === null || isNum(a.channelCount)))) {
+    bad('audio must be null or { file: "audio.webm", mimeType, bitsPerSecond, channelCount }');
   }
   if (isStr(s.markerModifier)) {
     const parts = s.markerModifier.split('+');
@@ -168,6 +169,12 @@ function checkEvents(records, ids, errors) {
       case 'marker':
         if (!isInt(e.n) || !isNum(e.vx) || !isNum(e.vy) || !isInt(e.button) || !Array.isArray(e.stack)) report('marker needs n, vx, vy, button, stack');
         else e.stack.forEach((h) => checkHit(h, ids, report, 'stack'));
+        break;
+      case 'comment':
+        if (!isInt(e.n) || e.n < 1 || !isNum(e.vx) || !isNum(e.vy) || !Array.isArray(e.stack)) report('comment needs n >= 1, vx, vy, stack');
+        else e.stack.forEach((h) => checkHit(h, ids, report, 'stack'));
+        if (!isStr(e.text) || e.text.trim() === '') report('comment text must be a non-empty string');
+        if ('submittedT' in e && (!isInt(e.submittedT) || e.submittedT < e.t)) report('comment submittedT must be an integer >= t');
         break;
       case 'keyframe':
         if (!isStr(e.file) || !WHY_KEYFRAME.includes(e.why)) report('keyframe needs file and why');

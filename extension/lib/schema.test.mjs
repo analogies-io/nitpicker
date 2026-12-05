@@ -115,3 +115,61 @@ test('an empty or non-string lang and words.language are rejected', () => {
   rejects('words.json', (w) => { w.language = ''; }, /words\.json.*language/);
   rejects('words.json', (w) => { w.language = 5; }, /words\.json.*language/);
 });
+
+test('session.audio: null is accepted when audioStartEpochMs is a finite number', () => {
+  assert.deepEqual(mutate('session.json', (s) => { s.audio = null; }), []);
+});
+
+test('invalid session.audio values are rejected', () => {
+  rejects('session.json', (s) => { delete s.audio; }, /session\.json.*audio/);
+  rejects('session.json', (s) => { s.audio = {}; }, /session\.json.*audio/);
+  rejects('session.json', (s) => { s.audio = 'audio.webm'; }, /session\.json.*audio/);
+});
+
+test('keyframe with why: comment is accepted', () => {
+  assert.deepEqual(mutate('events.jsonl', (r) => {
+    r.push({ t: 12300, page: 2, k: 'keyframe', file: 'keyframes/0005.png', why: 'comment' });
+  }), []);
+});
+
+const validComment = (overrides = {}) => ({
+  t: 12400,
+  page: 2,
+  k: 'comment',
+  n: 1,
+  vx: 520,
+  vy: 310,
+  stack: [{ id: 'e2-5', r: [500, 250, 400, 300] }],
+  text: 'Przycisk jest za blisko\nprawej krawędzi.',
+  submittedT: 13000,
+  ...overrides,
+});
+
+test('valid comment events are accepted (with stack, empty stack, without submittedT, submittedT === t)', () => {
+  assert.deepEqual(mutate('events.jsonl', (r) => { r.push(validComment()); }), []);
+  assert.deepEqual(mutate('events.jsonl', (r) => { r.push(validComment({ stack: [] })); }), []);
+  assert.deepEqual(mutate('events.jsonl', (r) => {
+    const c = validComment();
+    delete c.submittedT;
+    r.push(c);
+  }), []);
+  assert.deepEqual(mutate('events.jsonl', (r) => { r.push(validComment({ submittedT: 12400 })); }), []);
+});
+
+test('invalid comment events are rejected', () => {
+  rejects('events.jsonl', (r) => { r.push(validComment({ n: 0 })); }, /events\.jsonl:18.*comment/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ n: -1 })); }, /events\.jsonl:18.*comment/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ n: 1.5 })); }, /events\.jsonl:18.*comment/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ vx: 'x' })); }, /events\.jsonl:18.*comment/);
+  rejects('events.jsonl', (r) => { const c = validComment(); delete c.vy; r.push(c); }, /events\.jsonl:18.*comment/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ stack: null })); }, /events\.jsonl:18.*comment/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ stack: [{ id: 'e9-9', r: [0, 0, 10, 10] }] })); }, /events\.jsonl:18.*e9-9/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ stack: [{ id: 'e2-5', r: [0, 0, 10] }] })); }, /events\.jsonl:18.*stack/);
+  rejects('events.jsonl', (r) => { const c = validComment(); delete c.text; r.push(c); }, /events\.jsonl:18.*text/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ text: 42 })); }, /events\.jsonl:18.*text/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ text: '' })); }, /events\.jsonl:18.*text/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ text: '   \n\t ' })); }, /events\.jsonl:18.*text/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ submittedT: 12399 })); }, /events\.jsonl:18.*submittedT/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ submittedT: 12400.5 })); }, /events\.jsonl:18.*submittedT/);
+  rejects('events.jsonl', (r) => { r.push(validComment({ submittedT: null })); }, /events\.jsonl:18.*submittedT/);
+});

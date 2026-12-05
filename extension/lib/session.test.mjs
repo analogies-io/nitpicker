@@ -48,3 +48,37 @@ test('the keyframe file name takes the extension given with the bytes; no extens
   assert.deepEqual(evs.filter((e) => e.k === 'keyframe').map((e) => e.file), ['keyframes/0001.webp', 'keyframes/0002.png', 'keyframes/0003.png']);
   assert.ok(files.find((f) => f.path === 'keyframes/0001.webp'));
 });
+
+test('audio: null omits audio.webm and still validates', () => {
+  const buf = createSessionBuffer();
+  for (const e of jl('elements.jsonl')) buf.add('elements', e);
+  for (const s of jl('samples.jsonl')) buf.add('samples', s);
+  for (const s of jl('storage.jsonl')) buf.add('storage', s);
+  for (const e of jl('events.jsonl').filter((x) => x.k !== 'keyframe')) buf.add('events', e);
+  buf.addKeyframe({ t: 100, page: 1, why: 'nav' }, new Uint8Array([1]));
+  const { files, errors } = buf.build({ ...session, audio: null }, null);
+  assert.deepEqual(errors, []);
+  assert.equal(files.find((f) => f.path === 'audio.webm'), undefined);
+  assert.ok(files.find((f) => f.path === 'session.json'));
+  assert.ok(files.find((f) => f.path === 'events.jsonl'));
+  assert.ok(files.find((f) => f.path === 'keyframes/0001.png'));
+});
+
+test('markers and comments arriving out of order are numbered independently in time order', () => {
+  const buf = createSessionBuffer();
+  for (const e of jl('elements.jsonl')) buf.add('elements', e);
+  buf.add('events', { t: 9000, page: 1, k: 'comment', n: 0, vx: 10, vy: 20, stack: [], text: 'second comment', submittedT: 9200 });
+  buf.add('events', { t: 8000, page: 1, k: 'marker', n: 0, vx: 50, vy: 60, button: 0, stack: [] });
+  buf.add('events', { t: 3000, page: 1, k: 'comment', n: 0, vx: 30, vy: 40, stack: [{ id: 'e1-17', r: [0, 0, 100, 40] }], text: 'first comment', submittedT: 3500 });
+  buf.add('events', { t: 2000, page: 1, k: 'marker', n: 0, vx: 70, vy: 80, button: 0, stack: [] });
+  buf.addKeyframe({ t: 3600, page: 1, why: 'comment' }, new Uint8Array([9]));
+  const { files, errors } = buf.build({ ...session, audio: null }, null);
+  assert.deepEqual(errors, []);
+  const evs = files.find((f) => f.path === 'events.jsonl').data.trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(evs.filter((e) => e.k === 'marker').map((e) => [e.t, e.n]), [[2000, 1], [8000, 2]]);
+  assert.deepEqual(evs.filter((e) => e.k === 'comment').map((e) => [e.t, e.n, e.text]), [
+    [3000, 1, 'first comment'],
+    [9000, 2, 'second comment'],
+  ]);
+  assert.deepEqual(evs.filter((e) => e.k === 'keyframe').map((e) => e.why), ['comment']);
+});

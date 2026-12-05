@@ -1,5 +1,5 @@
 // In-memory buffer of one session, held by the offscreen document until stop. build() turns it into the bundle's
-// files: each JSONL file stable-sorted by t, markers numbered in time order, keyframes named keyframes/NNNN.<ext> (webp, or png when the conversion failed).
+// files: each JSONL file stable-sorted by t, markers and comments numbered independently in time order, keyframes named keyframes/NNNN.<ext> (webp, or png when the conversion failed).
 import { validateBundle } from './schema.js';
 
 const FILES = { samples: 'samples.jsonl', events: 'events.jsonl', elements: 'elements.jsonl', storage: 'storage.jsonl' };
@@ -17,7 +17,7 @@ export function createSessionBuffer() {
     addKeyframe(record, bytes, ext = 'png') {
       frames.push({ record, bytes, ext });
     },
-    // `session` is session.json's content; `audio` the audio Blob. Returns { files, errors }.
+    // `session` is session.json's content; `audio` is the audio Blob or null. Returns { files, errors }.
     build(session, audio) {
       const sortedFrames = [...frames].sort((a, b) => a.record.t - b.record.t);
       let n = 0;
@@ -34,7 +34,11 @@ export function createSessionBuffer() {
       });
       const events = [...rows.events, ...keyframeEvents].sort(byT);
       let markerCount = 0;
-      for (const e of events) if (e.k === 'marker') e.n = ++markerCount;
+      let commentCount = 0;
+      for (const e of events) {
+        if (e.k === 'marker') e.n = ++markerCount;
+        else if (e.k === 'comment') e.n = ++commentCount;
+      }
       const text = {
         'session.json': `${JSON.stringify(session, null, 2)}\n`,
         [FILES.samples]: jsonl([...rows.samples].sort(byT)),
@@ -43,7 +47,8 @@ export function createSessionBuffer() {
         [FILES.storage]: jsonl([...rows.storage].sort(byT)),
       };
       const errors = validateBundle(text);
-      const files = [...Object.entries(text).map(([path, data]) => ({ path, data })), ...keyframeFiles, { path: 'audio.webm', data: audio }];
+      const files = [...Object.entries(text).map(([path, data]) => ({ path, data })), ...keyframeFiles];
+      if (audio !== null) files.push({ path: 'audio.webm', data: audio });
       return { files, errors };
     },
   };
