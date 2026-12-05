@@ -41,5 +41,6 @@
   "typed": [],
   "keyframe": null,
   "crop": null,
-  "segment": null
+  "segment": null,
+  "comment": null
 }

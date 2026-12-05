@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { BUNDLE_FILES, validateBundle } from './schema.js';
 
 const FIXTURE = new URL('../../fixtures/bundle-ok/', import.meta.url);
@@ -35,6 +35,15 @@ test('fixtures/bundle-ok is accepted', () => {
 test('fixtures/bundle-silence is accepted', () => {
   const dir = new URL('../../fixtures/bundle-silence/', import.meta.url);
   const files = Object.fromEntries(BUNDLE_FILES.map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]));
+  assert.deepEqual(validateBundle(files), []);
+});
+
+test('fixtures/bundle-comments is accepted', () => {
+  const dir = new URL('../../fixtures/bundle-comments/', import.meta.url);
+  const files = Object.fromEntries(
+    BUNDLE_FILES.filter((f) => existsSync(new URL(f, dir))).map((f) => [f, readFileSync(new URL(f, dir), 'utf8')]),
+  );
+  assert.equal('words.json' in files, false);
   assert.deepEqual(validateBundle(files), []);
 });
 

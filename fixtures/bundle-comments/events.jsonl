@@ -1,0 +1,12 @@
+{"t":0,"page":1,"k":"nav","url":"http://localhost:9002/","title":"Strona główna","tab":7}
+{"t":0,"page":1,"k":"env","vw":1280,"vh":800,"dpr":1,"scheme":"light","reducedMotion":false}
+{"t":100,"page":1,"k":"keyframe","file":"keyframes/0001.png","why":"nav"}
+{"t":2000,"page":1,"k":"type","el":"e1-31","inputType":"text","name":"email","chars":3,"text":"jan"}
+{"t":3000,"page":1,"k":"comment","n":1,"vx":700,"vy":580,"stack":[{"id":"e1-30","r":[650,560,200,48]},{"id":"e1-2","r":[0,0,1280,700]},{"id":"e1-1","r":[0,0,1280,3000]}],"text":"Przycisk Start free trial jest za blisko krawędzi.\nPoprawcie odstęp.","submittedT":4200}
+{"t":4300,"page":1,"k":"keyframe","file":"keyframes/0002.png","why":"comment"}
+{"t":5000,"page":1,"k":"type","el":"e1-31","inputType":"text","name":"email","chars":8,"text":"jan@x.pl"}
+{"t":7000,"page":1,"k":"marker","n":1,"vx":300,"vy":150,"button":0,"stack":[{"id":"e1-17","r":[100,120,700,80]},{"id":"e1-2","r":[0,0,1280,700]},{"id":"e1-1","r":[0,0,1280,3000]}]}
+{"t":9000,"page":1,"k":"comment","n":2,"vx":350,"vy":200,"stack":[{"id":"e1-17","r":[100,120,700,80]},{"id":"e1-2","r":[0,0,1280,700]},{"id":"e1-1","r":[0,0,1280,3000]}],"text":"Nagłówek ucieka przy przewinięciu.","submittedT":10000}
+{"t":9500,"page":1,"k":"scroll","x":0,"y":240}
+{"t":10100,"page":1,"k":"keyframe","file":"keyframes/0003.png","why":"comment"}
+{"t":12000,"page":2,"k":"nav","url":"http://localhost:9002/pricing","title":"Pricing","tab":7}

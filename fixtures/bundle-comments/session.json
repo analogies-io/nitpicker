@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "id": "2026-12-04-120000-localhost-9002",
+  "startedAt": "2026-12-04T12:00:00.000Z",
+  "audioStartEpochMs": 1796385600000,
+  "durationMs": 16000,
+  "audio": null,
+  "lang": "pl",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/158.0.0.0",
+  "startUrl": "http://localhost:9002/",
+  "markerModifier": "Ctrl+Shift",
+  "extensionVersion": "0.1.0"
+}

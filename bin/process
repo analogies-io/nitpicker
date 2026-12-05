@@ -44,7 +44,7 @@ function load() {
 }
 
 let bundle = load();
-if (!bundle.words) {
+if (bundle.session.audio !== null && !bundle.words) {
   const audio = join(dir, 'audio.webm');
   if (!existsSync(audio)) { console.error(`audio.webm: missing, cannot transcribe`); process.exit(1); }
   try {

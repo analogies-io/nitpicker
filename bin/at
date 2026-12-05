@@ -1,19 +1,36 @@
 #!/usr/bin/env node
 import { readBundle, formatError } from '../lib/bundle.js';
 import { resolveBundleOrExit } from '../lib/bundle-input.js';
-import { parseTime, stateAt, markerLines } from '../lib/at.js';
+import { parseTime, stateAt, markerLines, commentLines } from '../lib/at.js';
 
-const USAGE = 'usage: bin/at <bundle | bundle.zip> <time> [--min-dwell ms]   (time: [h:]mm:ss[.d] or seconds)\n       bin/at <bundle> --markers   (one line per marker)';
+const USAGE = [
+  'usage: bin/at <bundle | bundle.zip> <time> [--min-dwell ms]   (time: [h:]mm:ss[.d] or seconds)',
+  '       bin/at <bundle | bundle.zip> --markers [--min-dwell ms]   (one line per marker)',
+  '       bin/at <bundle | bundle.zip> --comments [--min-dwell ms]   (one line per comment)',
+].join('\n');
 const args = process.argv.slice(2);
 let minDwell = 400;
 const di = args.indexOf('--min-dwell');
 if (di >= 0) { minDwell = Number(args[di + 1]); args.splice(di, 2); }
-const markersMode = args.includes('--markers');
-if (markersMode) args.splice(args.indexOf('--markers'), 1);
-const t = markersMode ? (args.length === 1 ? 0 : null) : args.length === 2 ? parseTime(args[1]) : null;
+const takeFlag = (flag) => {
+  let count = 0;
+  for (let i; (i = args.indexOf(flag)) >= 0;) { args.splice(i, 1); count++; }
+  return count;
+};
+const markersCount = takeFlag('--markers');
+const commentsCount = takeFlag('--comments');
+const badFlags = markersCount > 1 || commentsCount > 1 || (markersCount > 0 && commentsCount > 0);
+const markersMode = markersCount === 1 && commentsCount === 0;
+const commentsMode = commentsCount === 1 && markersCount === 0;
+const listMode = markersMode || commentsMode;
+const t = badFlags ? null : listMode ? (args.length === 1 ? 0 : null) : args.length === 2 ? parseTime(args[1]) : null;
 if (t === null || !Number.isFinite(minDwell)) { console.error(USAGE); process.exit(2); }
 
 const bundle = readBundle(resolveBundleOrExit(args[0]));
 if (bundle.errors.length) { console.error(formatError(bundle.errors[0])); process.exit(1); }
-if (markersMode) { console.log(markerLines(bundle, { minDwell }).join('\n')); process.exit(0); }
+if (listMode) {
+  const lines = markersMode ? markerLines(bundle, { minDwell }) : commentLines(bundle, { minDwell });
+  if (lines.length) console.log(lines.join('\n'));
+  process.exit(0);
+}
 console.log(JSON.stringify(stateAt(bundle, t, { minDwell })));
