@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -231,9 +232,9 @@ test('a refused start tells the user what to do; granting the microphone ends in
     await toggle();
     await until(async () => (await badgeText()) === 'ERR', 'ERR badge');
     assert.equal(await recording(), false);
-    assert.equal(await title(), 'Nitpicker: Recording did not start: grant the microphone');
+    assert.equal(await title(), 'Nitpicker: Recording did not start: grant the microphone or switch to comments-only in Options');
     await until(bannerText, 'banner');
-    assert.equal(await bannerText(), 'Recording did not start: grant the microphone');
+    assert.equal(await bannerText(), 'Recording did not start: grant the microphone or switch to comments-only in Options');
 
     // 2. the user grants the microphone (the grant flag stands in for the click): the banner says allowed
     await worker.evaluate((k) => chrome.storage.local.set({ [k]: true }), KEYS.MIC_GRANTED);
@@ -254,7 +255,7 @@ test('a refused start tells the user what to do; granting the microphone ends in
     await toggle();
     await until(recording, 'recording');
     assert.equal(await badgeText(), 'REC');
-    assert.equal(await title(), 'Nitpicker: start or stop recording');
+    assert.equal(await title(), 'Nitpicker: recording (voice + comments) — click to stop');
     await sleep(1200);
     await toggle();
     await until(async () => !(await recording()), 'stopped');
@@ -410,7 +411,7 @@ test('the options page shows the privacy note, no folder controls, and fits 400 
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     const options = await context.newPage();
     await options.goto(`chrome-extension://${new URL(worker.url()).host}/options.html`);
-    assert.equal(await options.textContent('#privacy'), 'The zip holds your voice, screenshots and typed text; send it only to the person who asked for it.');
+    assert.equal(await options.textContent('#privacy'), 'The zip holds screenshots, typed text, comments, and (when voice is enabled) your voice; send it only to the person who asked for it.');
     for (const id of ['pick', 'grant', 'folder', 'banner-grant', 'worker-state']) assert.equal(await options.locator(`#${id}`).count(), 0, id);
     assert.equal(await options.locator('#save-again').count(), 1);
     const fits = await options.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.offsetParent !== null).every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5));
@@ -479,5 +480,215 @@ test('the packed zip, unzipped, loads as an extension and its service worker sta
     await context.close();
     rmSync(userData, { recursive: true, force: true });
     rmSync(work, { recursive: true, force: true });
+  }
+});
+
+const ROOT = new URL('..', import.meta.url).pathname;
+
+test('comments-only session (no mic, >35 s idle survival) validates and runs cleanly through bin/process and bin/at --comments', { skip, timeout: 120000 }, async () => {
+  const server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end(req.url === '/other' ? '<title>Other</title>other' : PAGE);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const userData = mkdtempSync(`${tmpdir()}/nitpicker-smoke-comments-`);
+  const procRoot = mkdtempSync(`${tmpdir()}/nitpicker-proc-comments-`);
+  // No --use-fake-device-for-media-stream / --use-fake-ui-for-media-stream: proves comments-only needs no microphone.
+  const context = await chromium.launchPersistentContext(userData, {
+    channel: 'chromium',
+    headless: true,
+    chromiumSandbox: false,
+    viewport: null,
+    args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`, '--window-size=1000,700'],
+  });
+  try {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    const extId = new URL(worker.url()).host;
+    const requested = [];
+    await worker.evaluate(() => {
+      globalThis.__requested = [];
+      const real = chrome.downloads.download.bind(chrome.downloads);
+      chrome.downloads.download = (o) => { globalThis.__requested.push(o.filename); return real(o); };
+    });
+
+    const options = await context.newPage();
+    await options.goto(`chrome-extension://${extId}/options.html`);
+    await options.click('input[name="recordVoice"][value="false"]');
+    await until(() => options.evaluate(() => document.querySelector('input[name="recordVoice"][value="false"]').checked), 'comments-only selected');
+
+    const page = await context.newPage();
+    await page.goto(base);
+    await page.bringToFront();
+
+    const toggle = () => options.evaluate((type) => chrome.runtime.sendMessage({ type }), MSG.TOGGLE);
+    const recording = () => worker.evaluate((k) => chrome.storage.session.get(k).then((o) => Boolean(o[k]?.recording)), KEYS.SESSION);
+    const badgeText = () => worker.evaluate(() => chrome.action.getBadgeText({}));
+    const title = () => worker.evaluate(() => chrome.action.getTitle({}));
+
+    await toggle();
+    await until(
+      () => worker.evaluate((k) => chrome.storage.session.get(k).then((o) => Boolean(o[k]?.recording) && (o[k]?.pageCounter ?? 0) >= 1), KEYS.SESSION),
+      'recording and content script armed',
+    );
+    assert.equal(await badgeText(), 'TXT');
+    assert.equal(await title(), 'Nitpicker: recording (comments only) — click to stop');
+
+    await page.click('#btn');
+    const lnk = await page.locator('#lnk').boundingBox();
+    await page.mouse.move(lnk.x + lnk.width / 2, lnk.y + lnk.height / 2);
+    await page.keyboard.down('Control'); await page.keyboard.down('Shift');
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+    await page.keyboard.up('Shift'); await page.keyboard.up('Control');
+    await page.waitForSelector('.np-card');
+    assert.equal(page.url(), `${base}/`, 'right-click comment on link did not navigate');
+
+    await page.keyboard.type('Przycisk jest za blisko.');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Add 16px spacing.');
+    // Survive >30 s Chrome offscreen/SW idle cutoff with zero page activity
+    await sleep(36000);
+    await page.keyboard.press('Control+Enter');
+    await page.waitForFunction(() => !document.querySelector('[data-nitpicker-ui="composer"]'));
+    await sleep(1200);
+
+    await toggle();
+    await until(async () => !(await recording()), 'stopped');
+    await until(async () => (await completedZips(worker)).length === 1, 'comments-only zip downloaded');
+
+    requested.push(...(await worker.evaluate(() => globalThis.__requested)));
+    const [item] = await completedZips(worker);
+    const entries = unzip(readFileSync(item.filename));
+    const id = requested[0].slice(0, -'.zip'.length);
+    const byPath = Object.fromEntries(entries.map((e) => [e.name.slice(id.length + 1), e.data]));
+    assert.equal('audio.webm' in byPath, false, 'audio.webm absent in comments-only bundle');
+    const text = Object.fromEntries(Object.entries(byPath).filter(([p]) => /\.(json|jsonl)$/.test(p)).map(([p, d]) => [p, d.toString('utf8')]));
+    assert.deepEqual(validateBundle(text), []);
+    assert.equal(JSON.parse(text['session.json']).audio, null);
+    const events = text['events.jsonl'].trim().split('\n').map((l) => JSON.parse(l));
+    const comments = events.filter((e) => e.k === 'comment');
+    assert.equal(comments.length, 1);
+    assert.equal(comments[0].n, 1);
+    assert.equal(comments[0].text, 'Przycisk jest za blisko.\nAdd 16px spacing.');
+    assert.ok(events.some((e) => e.k === 'keyframe' && e.why === 'comment' && e.file));
+
+    // Feed downloaded zip directly into bin/process and bin/at --comments
+    const zipCopy = join(procRoot, requested[0]);
+    writeFileSync(zipCopy, readFileSync(item.filename));
+    const procEnv = { ...process.env, NITPICKER_ROOT: procRoot, FEEDBACK_RECORDER_VENV: '/nonexistent' };
+    const procRes = spawnSync(join(ROOT, 'bin/process'), [zipCopy], { encoding: 'utf8', env: procEnv });
+    assert.equal(procRes.status, 0, procRes.stderr);
+    assert.match(procRes.stdout, /^transcript\.md written, 1 crops/);
+    const unpackedDir = join(procRoot, '.feedback', id);
+    const md = readFileSync(join(unpackedDir, 'transcript.md'), 'utf8');
+    assert.match(md, /- Audio: none \(comments-only session\)/);
+    assert.match(md, /\[c001 /);
+    assert.match(md, /Przycisk jest za blisko\.\nAdd 16px spacing\./);
+    assert.equal(existsSync(join(unpackedDir, 'crops/c001.png')), true);
+
+    const atRes = spawnSync(join(ROOT, 'bin/at'), [unpackedDir, '--comments'], { encoding: 'utf8', env: procEnv });
+    assert.equal(atRes.status, 0, atRes.stderr);
+    const cols = atRes.stdout.trim().split('\t');
+    assert.equal(cols[0], 'c001');
+    assert.equal(cols[7], 'crops/c001.png');
+    assert.equal(cols[9], 'Przycisk jest za blisko. Add 16px spacing.');
+  } finally {
+    await context.close();
+    server.close();
+    rmSync(userData, { recursive: true, force: true });
+    rmSync(procRoot, { recursive: true, force: true });
+  }
+});
+
+test('mixed session (voice + marker + saved and auto-committed comments) passes bin/process and bin/at --comments', { skip, timeout: 120000 }, async () => {
+  const s = await recordingSession();
+  const procRoot = mkdtempSync(`${tmpdir()}/nitpicker-proc-mixed-`);
+  try {
+    await s.page.bringToFront();
+    await s.toggle();
+    await until(
+      () => s.worker.evaluate((k) => chrome.storage.session.get(k).then((o) => (o[k]?.pageCounter ?? 0) >= 1), KEYS.SESSION),
+      'content script armed',
+    );
+
+    // Marker on #b
+    const btn = await s.page.locator('#b').boundingBox();
+    await s.page.mouse.move(btn.x + btn.width / 2, btn.y + btn.height / 2);
+    await s.page.keyboard.down('Control'); await s.page.keyboard.down('Shift');
+    await s.page.mouse.down(); await s.page.mouse.up();
+    await s.page.keyboard.up('Shift'); await s.page.keyboard.up('Control');
+    await sleep(1200);
+
+    // Saved comment on <p>
+    const para = await s.page.locator('p').boundingBox();
+    await s.page.mouse.move(para.x + 20, para.y + para.height / 2);
+    await s.page.keyboard.down('Control'); await s.page.keyboard.down('Shift');
+    await s.page.mouse.down({ button: 'right' }); await s.page.mouse.up({ button: 'right' });
+    await s.page.keyboard.up('Shift'); await s.page.keyboard.up('Control');
+    await s.page.waitForSelector('.np-card');
+    await s.page.keyboard.type('Mixed session comment');
+    await s.page.keyboard.press('Control+Enter');
+    await s.page.waitForFunction(() => !document.querySelector('[data-nitpicker-ui="composer"]'));
+    await sleep(1200);
+
+    // Second comment left open and auto-committed when recording stops
+    await s.page.mouse.move(btn.x + btn.width / 2, btn.y + btn.height / 2);
+    await s.page.keyboard.down('Control'); await s.page.keyboard.down('Shift');
+    await s.page.mouse.down({ button: 'right' }); await s.page.mouse.up({ button: 'right' });
+    await s.page.keyboard.up('Shift'); await s.page.keyboard.up('Control');
+    await s.page.waitForSelector('.np-card');
+    await s.page.keyboard.type('Auto committed on stop');
+
+    await s.toggle();
+    await until(async () => !(await s.recording()), 'stopped');
+    await until(async () => (await completedZips(s.worker)).length === 1, 'mixed zip downloaded');
+
+    const [name] = await s.requested();
+    const [item] = await completedZips(s.worker);
+    const byPath = checkZip(item.filename, name);
+    const id = name.slice(0, -'.zip'.length);
+    const bundleDir = join(procRoot, id);
+    mkdirSync(bundleDir, { recursive: true });
+    for (const [rel, data] of Object.entries(byPath)) {
+      mkdirSync(dirname(join(bundleDir, rel)), { recursive: true });
+      writeFileSync(join(bundleDir, rel), data);
+    }
+    // Provide words.json so bin/process exercises mixed-mode weaving + crops without downloading Whisper
+    writeFileSync(join(bundleDir, 'words.json'), JSON.stringify({
+      version: 1,
+      model: 'large-v3-turbo',
+      language: 'en',
+      segments: [{ start: 0.2, end: 1.5, words: [{ w: 'Look', start: 0.2, end: 0.5, p: 0.99 }, { w: 'here', start: 0.6, end: 1.0, p: 0.99 }] }],
+    }));
+
+    const procRes = spawnSync(join(ROOT, 'bin/process'), [bundleDir], {
+      encoding: 'utf8',
+      env: { ...process.env, FEEDBACK_RECORDER_VENV: '/nonexistent' },
+    });
+    assert.equal(procRes.status, 0, procRes.stderr);
+    const md = readFileSync(join(bundleDir, 'transcript.md'), 'utf8');
+    assert.match(md, /- Typed comments: 2 \(see ## Comments below\)/);
+    assert.match(md, /## Voice/);
+    assert.match(md, /## Comments/);
+    assert.match(md, /★\[m001 /);
+    assert.match(md, /\[c001 /);
+    assert.match(md, /Mixed session comment/);
+    assert.match(md, /\[c002 /);
+    assert.match(md, /Auto committed on stop/);
+    assert.equal(existsSync(join(bundleDir, 'crops/m001.png')), true);
+    assert.equal(existsSync(join(bundleDir, 'crops/c001.png')), true);
+    assert.equal(existsSync(join(bundleDir, 'crops/c002.png')), true);
+
+    const atRes = spawnSync(join(ROOT, 'bin/at'), [bundleDir, '--comments'], { encoding: 'utf8' });
+    assert.equal(atRes.status, 0, atRes.stderr);
+    const rows = atRes.stdout.trim().split('\n');
+    assert.equal(rows.length, 2);
+    assert.equal(rows[0].split('\t')[0], 'c001');
+    assert.equal(rows[0].split('\t')[9], 'Mixed session comment');
+    assert.equal(rows[1].split('\t')[0], 'c002');
+    assert.equal(rows[1].split('\t')[9], 'Auto committed on stop');
+  } finally {
+    await s.close();
+    rmSync(procRoot, { recursive: true, force: true });
   }
 });
