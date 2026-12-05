@@ -7,6 +7,7 @@ import {
 import { MODIFIER_ORDER } from './schema.js';
 import { createElementDictionary } from './elements.js';
 import { filterEntries, parseCookies, snapshotStorage, isSensitiveAutocomplete } from './privacy.js';
+import { createComposer } from './composer.js';
 
 const modsOf = (e) => MODIFIER_ORDER.filter((_, i) => [e.ctrlKey, e.altKey, e.shiftKey, e.metaKey][i]).join('+');
 
@@ -61,6 +62,43 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
   const event = (rec) => send('events', { t: t(), page, ...rec });
   const dict = createElementDictionary({ page, isSensitive: (el) => isSensitive(el) });
 
+  let commentKeyframeRaf = null;
+  function emitComment({ meta, text }) {
+    const submittedT = Math.max(meta.openT, t());
+    send('events', {
+      t: meta.openT,
+      page,
+      k: 'comment',
+      n: 0,
+      vx: meta.vx,
+      vy: meta.vy,
+      stack: meta.stack,
+      text,
+      submittedT,
+    });
+  }
+  const composer = createComposer({
+    signal: ac.signal,
+    onSave(payload) {
+      emitComment(payload);
+      if (commentKeyframeRaf !== null) cancelAnimationFrame(commentKeyframeRaf);
+      commentKeyframeRaf = requestAnimationFrame(() => {
+        commentKeyframeRaf = null;
+        keyframe('comment');
+      });
+    },
+  });
+  const isComposerEl = (el) => Boolean(composer.host && (el === composer.host || composer.host.contains(el)));
+  const isComposerEvent = (e) => composer.isInside(e);
+  const isComposerMutation = (r) => Boolean(
+    composer.host && (
+      r.target === composer.host ||
+      composer.host.contains(r.target) ||
+      (r.type === 'childList' && (r.addedNodes.length + r.removedNodes.length > 0) &&
+        [...r.addedNodes, ...r.removedNodes].every((n) => n === composer.host))
+    )
+  );
+
   const idFor = (el) => {
     const out = [];
     const id = dict.idFor(el, out);
@@ -71,7 +109,7 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
     const b = el.getBoundingClientRect();
     return { id: idFor(el), r: [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)] };
   };
-  const at = (x, y) => document.elementsFromPoint(x, y) || [];
+  const at = (x, y) => (document.elementsFromPoint(x, y) || []).filter((el) => !isComposerEl(el));
   const stackAt = (x, y) => at(x, y).map(hitOf);
   const nearAt = (x, y, stack) => {
     const seen = new Set(stack.map((h) => h.id));
@@ -114,7 +152,7 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
       lastTopId = top;
       clearTimeout(dwellTimer);
       if (top) {
-        dwellTimer = setTimeout(() => { if (lastTopId === top && mutated) keyframe('dwell'); }, DWELL_KEYFRAME_MS);
+        dwellTimer = setTimeout(() => { if (lastTopId === top && mutated && !composer.isOpen()) keyframe('dwell'); }, DWELL_KEYFRAME_MS);
       }
     }
   }
@@ -124,6 +162,7 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
     sample('move');
   }
   on(window, 'mousemove', (e) => {
+    if (isComposerEvent(e)) return;
     cursor = { x: e.clientX, y: e.clientY };
     inside = true;
     const wait = lastSampleAt + SAMPLE_THROTTLE_MS - Date.now();
@@ -141,8 +180,13 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
     post({ type: MSG.KEYFRAME_REQUEST, why, page });
   }
   const observer = new MutationObserver((records) => {
-    mutated = true;
-    for (const r of records) if (r.attributeName === 'type' && String(r.oldValue).toLowerCase() === 'password') wasPassword.add(r.target);
+    let pageMutated = false;
+    for (const r of records) {
+      if (isComposerMutation(r)) continue;
+      pageMutated = true;
+      if (r.attributeName === 'type' && String(r.oldValue).toLowerCase() === 'password') wasPassword.add(r.target);
+    }
+    if (pageMutated) mutated = true;
   });
   observer.observe(document, { childList: true, subtree: true, attributes: true, attributeOldValue: true, characterData: true });
 
@@ -201,7 +245,10 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
     if (!el) return null;
     return { id: idFor(el), tag: el.tagName.toLowerCase(), text: dict.textOf(el), role: el.getAttribute('role'), ariaLabel: el.getAttribute('aria-label') };
   }
-  const button = (k) => (e) => event({ k, button: e.button, vx: e.clientX, vy: e.clientY, hit: hitInfo(e) });
+  const button = (k) => (e) => {
+    if (isComposerEvent(e)) return;
+    event({ k, button: e.button, vx: e.clientX, vy: e.clientY, hit: hitInfo(e) });
+  };
   on(window, 'mousedown', button('down'));
   on(window, 'mouseup', button('up'));
 
@@ -209,6 +256,7 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
   let wheel = null;
   const flushWheel = () => { if (wheel) { event({ k: 'wheel', ...wheel.rec }); clearTimeout(wheel.timer); wheel = null; } };
   on(window, 'wheel', (e) => {
+    if (isComposerEvent(e)) return;
     if (!wheel) wheel = { rec: { vx: e.clientX, vy: e.clientY, dx: 0, dy: 0 }, timer: setTimeout(flushWheel, WHEEL_SUM_MS) };
     wheel.rec.dx += e.deltaX;
     wheel.rec.dy += e.deltaY;
@@ -217,6 +265,7 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
   // ---- control keys
   // Enter sends or submits: the pending text is recorded first, before the page can clear or navigate away.
   on(window, 'keydown', (e) => {
+    if (isComposerEvent(e)) return;
     if (e.key === 'Enter') flushTyping();
     if (CONTROL_KEYS.includes(e.key)) event({ k: 'key', key: e.key, mods: modsOf(e) });
   });
@@ -247,6 +296,7 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
     typing.clear();
   }
   on(window, 'input', (e) => {
+    if (isComposerEvent(e)) return;
     const el = e.target;
     if (!(el instanceof Element)) return;
     if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el.isContentEditable)) return;
@@ -256,17 +306,42 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
   });
 
   // Text still in the idle timer is recorded when the page is about to use or clear it.
-  on(window, 'change', flushTyping);
-  on(window, 'submit', flushTyping);
+  on(window, 'change', (e) => { if (!isComposerEvent(e)) flushTyping(); });
+  on(window, 'submit', (e) => { if (!isComposerEvent(e)) flushTyping(); });
 
-  // ---- markers (queued by content.js before this module loaded, direct afterwards)
+  // ---- markers & typed comments (queued by content.js before this module loaded, direct afterwards)
+  function targetHintFor(el, vx, vy) {
+    if (!el || el === document.body || el === document.documentElement) {
+      return `(${Math.round(vx)}, ${Math.round(vy)})`;
+    }
+    const tag = el.tagName.toLowerCase();
+    const text = dict.textOf(el) || (!isSensitive(el) ? (el.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim() : '');
+    return text ? `${tag} "${text}"` : tag;
+  }
+  function commentTrigger(p) {
+    if (composer.isOpen() && composer.hasText()) {
+      composer.showAlreadyOpenWarning();
+      return;
+    }
+    const els = at(p.vx, p.vy);
+    const stack = els.map(hitOf);
+    const targetHint = targetHintFor(els[0] ?? null, p.vx, p.vy);
+    const openT = Math.max(0, p.epochMs - audioStartEpochMs);
+    composer.trigger({ vx: p.vx, vy: p.vy, targetHint, meta: { openT, vx: p.vx, vy: p.vy, stack } });
+  }
   function marker(p) {
     const stack = stackAt(p.vx, p.vy);
     send('events', { t: Math.max(0, p.epochMs - audioStartEpochMs), page, k: 'marker', n: 0, vx: p.vx, vy: p.vy, button: p.button, stack });
     keyframe('marker');
   }
   nit.onMarker = marker;
-  for (const p of nit.pending.splice(0)) marker(p);
+  nit.onComment = commentTrigger;
+  nit.isComposerEvent = isComposerEvent;
+  nit.onComposerKey = composer.handleKey;
+  for (const p of nit.pending.splice(0)) {
+    if (p.kind === 'comment') commentTrigger(p);
+    else marker(p);
+  }
 
   // ---- 1 s timer: element under a still cursor, navigation, environment
   const timer = setInterval(() => {
@@ -281,9 +356,15 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
   checkNav();
   checkEnv();
 
+  function flushComment() {
+    const draft = composer.commitAndClose();
+    if (draft) emitComment(draft);
+  }
+
   return {
     // Pending records of a page that goes away (or is frozen into the bfcache) are written, not dropped.
     flushPending() {
+      flushComment();
       flushWheel();
       flushTyping();
       if (scrollTimer !== null) {
@@ -295,11 +376,16 @@ function createRecorder(nit, { page, tabId, audioStartEpochMs }) {
     async stop() {
       clearInterval(timer);
       for (const id of [moveTimer, scrollTimer, resizeTimer, dwellTimer]) clearTimeout(id);
+      if (commentKeyframeRaf !== null) { cancelAnimationFrame(commentKeyframeRaf); commentKeyframeRaf = null; }
+      flushComment();
       flushWheel();
       flushTyping();
       observer.disconnect();
       ac.abort();
       if (nit.onMarker === marker) nit.onMarker = null;
+      if (nit.onComment === commentTrigger) nit.onComment = null;
+      if (nit.isComposerEvent === isComposerEvent) nit.isComposerEvent = null;
+      if (nit.onComposerKey === composer.handleKey) nit.onComposerKey = null;
       await Promise.all([...sends]);
     },
   };

@@ -163,3 +163,129 @@ test('F7d: a pending wheel sum and a pending scroll are recorded when the page g
     assert.deepEqual(eventsOf(log, 'scroll').map((e) => e.y), [300], 'scroll');
   });
 });
+
+const commentClick = async (page, x, y) => {
+  await page.mouse.move(x, y);
+  await page.keyboard.down('Control'); await page.keyboard.down('Shift');
+  await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+  await page.keyboard.up('Shift'); await page.keyboard.up('Control');
+};
+
+test('composer trigger swallows right-click, isolates keyboard/events/DOM/mutations, and requests post-close keyframe', opts, async () => {
+  await withPage({}, async ({ page, log }) => {
+    await page.goto(srv.base);
+    await armed(page);
+    await page.evaluate(() => {
+      window.__pageSaw = { pointer: 0, keys: [] };
+      for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick', 'contextmenu']) {
+        window.addEventListener(t, () => { window.__pageSaw.pointer++; }, true);
+      }
+      for (const t of ['keydown', 'keyup', 'keypress']) {
+        window.addEventListener(t, (e) => { window.__pageSaw.keys.push(`${t}:cap:${e.key}`); }, true);
+        document.addEventListener(t, (e) => { window.__pageSaw.keys.push(`${t}:bub:${e.key}`); }, false);
+      }
+    });
+
+    // Trigger on #b (at 20, 20)
+    await commentClick(page, 30, 30);
+    await page.waitForSelector('.np-card');
+    assert.equal(await page.evaluate(() => window.__pageSaw.pointer), 0, 'right-click and contextmenu swallowed');
+
+    // Type characters including host shortcuts (/ Space Enter), plus Backspace
+    await page.keyboard.type('/hello ');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('world');
+    await sleep(600); // > TYPE_IDLE_MS and > DWELL_KEYFRAME_MS to verify no type or dwell keyframe leaks
+
+    // Move mouse over composer card and click inside textarea: still zero recorder events
+    const box = await page.evaluate(() => {
+      const card = document.querySelector('[data-nitpicker-ui="composer"]').shadowRoot.querySelector('.np-card');
+      const r = card.getBoundingClientRect();
+      return { x: r.left + 40, y: r.top + 40 };
+    });
+    await page.mouse.move(box.x, box.y);
+    await page.mouse.click(box.x, box.y);
+    const pointerBeforeRetrigger = await page.evaluate(() => window.__pageSaw.pointer);
+
+    // Re-trigger while non-empty: keeps draft and shows inline warning (and swallows trigger gesture)
+    await commentClick(page, 420, 320);
+    const warn = await page.evaluate(() => {
+      const w = document.querySelector('[data-nitpicker-ui="composer"]').shadowRoot.querySelector('.np-warning');
+      return w.hidden ? null : w.textContent;
+    });
+    assert.equal(warn, 'Save or cancel this comment first');
+    assert.equal(await page.evaluate(() => window.__pageSaw.pointer), pointerBeforeRetrigger, 're-trigger gesture swallowed');
+
+    // Save via Ctrl+Enter
+    await page.keyboard.press('Control+Enter');
+    await page.waitForFunction(() => !document.querySelector('[data-nitpicker-ui="composer"]'));
+    await sleep(200);
+
+    const saw = await page.evaluate(() => window.__pageSaw);
+    const nonModifierKeys = saw.keys.filter((k) => !/^(keydown|keyup):(cap|bub):(Control|Shift)$/.test(k));
+    assert.deepEqual(nonModifierKeys, [], 'host page saw zero typed or shortcut keydown/keyup/keypress events');
+
+    assert.equal(eventsOf(log, 'key').length, 0, 'no control key event recorded from composer');
+    assert.equal(eventsOf(log, 'type').length, 0, 'no type event recorded from composer');
+    assert.equal(eventsOf(log, 'down').length, 0, 'no mousedown recorded from composer');
+    assert.equal(eventsOf(log, 'up').length, 0, 'no mouseup recorded from composer');
+
+    const comments = eventsOf(log, 'comment');
+    assert.equal(comments.length, 1);
+    assert.equal(comments[0].text, '/hello \nworld');
+    assert.equal(comments[0].vx, 30);
+    assert.equal(comments[0].vy, 30);
+    assert.ok(comments[0].submittedT >= comments[0].t);
+    assert.ok(comments[0].stack.length >= 1);
+
+    const kfs = log.filter((l) => l.msg.type === 'nitpicker-keyframe-request').map((l) => l.msg.why);
+    assert.ok(kfs.includes('comment'), 'post-close comment keyframe requested');
+    assert.equal(kfs.includes('dwell'), false, 'composer mount/unmount did not flip mutated for dwell');
+
+    const els = records(log, 'elements').map((l) => l.msg.record);
+    assert.equal(els.some((e) => e.idAttr === 'np-card' || e.path.includes('nitpicker')), false, 'no composer in elements.jsonl');
+  });
+});
+
+test('composer header never leaks sensitive field text; empty re-trigger moves; DISARM and pagehide auto-commit once', opts, async () => {
+  await withPage({}, async ({ page, log }) => {
+    await page.goto(srv.base);
+    await armed(page);
+
+    // Trigger on sensitive contenteditable #ce (at 20, 140)
+    await commentClick(page, 40, 150);
+    const header1 = await page.evaluate(() => document.querySelector('[data-nitpicker-ui="composer"]').shadowRoot.querySelector('.np-target').textContent);
+    assert.equal(header1.includes('s3cret'), false, 'sensitive field text never in composer header');
+    assert.equal(header1, 'div');
+
+    // Empty re-trigger moves to #b (at 20, 20)
+    await commentClick(page, 30, 30);
+    const header2 = await page.evaluate(() => document.querySelector('[data-nitpicker-ui="composer"]').shadowRoot.querySelector('.np-target').textContent);
+    assert.equal(header2, 'button "B"');
+
+    // DISARM with empty draft discards
+    await page.evaluate(() => window.__nitDispatch({ type: 'nitpicker-disarm' }));
+    await sleep(100);
+    assert.equal(eventsOf(log, 'comment').length, 0);
+    assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-nitpicker-ui="composer"]'))), false);
+
+    // Re-arm, type non-empty draft, DISARM auto-commits
+    await page.evaluate(() => window.__nitDispatch({ type: 'nitpicker-arm' }));
+    await sleep(200);
+    await commentClick(page, 30, 30);
+    await page.keyboard.type('committed on disarm');
+    await page.evaluate(() => window.__nitDispatch({ type: 'nitpicker-disarm' }));
+    await sleep(200);
+    assert.deepEqual(eventsOf(log, 'comment').map((c) => c.text), ['committed on disarm']);
+
+    // Re-arm, type non-empty draft, navigate (pagehide) auto-commits ONCE (no duplicate from flushPending + stop)
+    await page.evaluate(() => window.__nitDispatch({ type: 'nitpicker-arm' }));
+    await sleep(200);
+    await commentClick(page, 30, 30);
+    await page.keyboard.type('committed on pagehide');
+    await page.evaluate(() => { location.href = '/next'; });
+    await page.waitForURL(/\/next/);
+    await sleep(400);
+    assert.deepEqual(eventsOf(log, 'comment').map((c) => c.text), ['committed on disarm', 'committed on pagehide']);
+  });
+});

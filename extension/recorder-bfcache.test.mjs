@@ -65,3 +65,27 @@ test('F8b: a restored page of a session that has ended stays disarmed', opts, as
     assert.deepEqual(log.slice(mark).filter((l) => l.msg.type === 'nitpicker-record'), []);
   });
 });
+
+test('open non-empty composer auto-commits once at pagehide before bfcache; back restore has no stale composer', opts, async () => {
+  await withPage({ bfcache: true }, async ({ page, log }) => {
+    await page.goto(srv.base);
+    await armed(page);
+    await page.mouse.move(30, 30);
+    await page.keyboard.down('Control'); await page.keyboard.down('Shift');
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' });
+    await page.keyboard.up('Shift'); await page.keyboard.up('Control');
+    await page.waitForSelector('.np-card');
+    await page.keyboard.type('bfcache draft');
+
+    await page.click('#lnk');
+    await page.waitForURL(/\/b$/);
+    await armed(page);
+    await sleep(300);
+    assert.deepEqual(eventsOf(log, 'comment').map((c) => c.text), ['bfcache draft']);
+
+    await page.goBack({ waitUntil: 'commit' });
+    await sleep(1000);
+    assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-nitpicker-ui="composer"]'))), false, 'no stale composer after bfcache restore');
+    assert.deepEqual(eventsOf(log, 'comment').map((c) => c.text), ['bfcache draft'], 'no duplicate comment after restore');
+  });
+});

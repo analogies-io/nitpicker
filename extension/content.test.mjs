@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { MODIFIER_ORDER } from './lib/schema.js';
 
 // content.js is a classic script and cannot import lib/schema.js synchronously; its copy of the order must match.
@@ -9,4 +10,130 @@ test('content.js modifier order equals MODIFIER_ORDER of schema.js', () => {
   const m = /const MODIFIER_ORDER = (\[[^\]]*\])/.exec(src);
   assert.ok(m, 'MODIFIER_ORDER literal found');
   assert.deepEqual(JSON.parse(m[1].replace(/'/g, '"')), MODIFIER_ORDER);
+});
+
+function loadContentScript() {
+  const listeners = new Map();
+  const src = readFileSync(new URL('./content.js', import.meta.url), 'utf8');
+  let capturedNit = null;
+  const fakeWindow = {
+    __nitpickerLoaded: false,
+    addEventListener(type, fn, capture) {
+      assert.equal(capture, true);
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+  };
+  fakeWindow.window = fakeWindow;
+  const ctx = vm.createContext({
+    window: fakeWindow,
+    chrome: { runtime: { getURL: (p) => `chrome-extension://self/${p}` } },
+    setTimeout,
+    Date,
+    console,
+  });
+  // Intercept dynamic import() by replacing `import(...)` in a copy for Node vm testing
+  const instrumented = src.replace(/import\(chrome\.runtime\.getURL\('lib\/recorder\.js'\)\)/, 'Promise.resolve({ init: (n) => { globalThis.__nit = n; } })');
+  vm.runInContext(instrumented, ctx);
+  return {
+    getNit: () => ctx.__nit,
+    dispatch(type, props = {}) {
+      const calls = { prevented: 0, stopped: 0 };
+      const e = {
+        type,
+        isTrusted: true,
+        detail: 1,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        metaKey: false,
+        clientX: 0,
+        clientY: 0,
+        button: 0,
+        key: '',
+        preventDefault() { calls.prevented++; },
+        stopImmediatePropagation() { calls.stopped++; },
+        ...props,
+      };
+      for (const fn of listeners.get(type) ?? []) fn(e);
+      return { event: e, ...calls };
+    },
+  };
+}
+
+test('content.js routes left/right modifier clicks to marker/comment, respects !swallowing composer bypass, and isolates composer keys', async () => {
+  const h = loadContentScript();
+  await new Promise((r) => setImmediate(r));
+  const nit = h.getNit();
+  assert.ok(nit, 'nit bridge handed to recorder.init');
+
+  nit.armed = true;
+  nit.modifier = 'Ctrl+Shift';
+
+  // Pending queue before onMarker/onComment attach
+  const r1 = h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 2, clientX: 120, clientY: 240 });
+  assert.equal(r1.prevented, 1);
+  assert.equal(r1.stopped, 1);
+  // Simulate composer already overlapping (vx, vy) while swallowing === true: MUST NOT bypass!
+  let insideComposer = true;
+  nit.isComposerEvent = () => insideComposer;
+  const r1ctx = h.dispatch('contextmenu', { ctrlKey: true, shiftKey: true, button: 2, clientX: 120, clientY: 240 });
+  assert.equal(r1ctx.prevented, 1, 'contextmenu still swallowed while swallowing=true');
+  assert.equal(r1ctx.stopped, 1);
+  const r1up = h.dispatch('pointerup', { button: 2, clientX: 120, clientY: 240 });
+  assert.equal(r1up.prevented, 1);
+  await new Promise((r) => setTimeout(r, 10));
+
+  // Left-click on page (outside composer) queued as marker
+  insideComposer = false;
+  h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 0, clientX: 10, clientY: 20 });
+  h.dispatch('pointerup', { button: 0, clientX: 10, clientY: 20 });
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(nit.pending.length, 2);
+  assert.equal(nit.pending[0].kind, 'comment');
+  assert.deepEqual([nit.pending[0].vx, nit.pending[0].vy, nit.pending[0].button], [120, 240, 2]);
+  assert.equal(nit.pending[1].kind, 'marker');
+  assert.deepEqual([nit.pending[1].vx, nit.pending[1].vy, nit.pending[1].button], [10, 20, 0]);
+
+  // When !swallowing and isComposerEvent is true, pointer/contextmenu inside composer is untouched
+  const rBypass = h.dispatch('contextmenu', { button: 2, clientX: 150, clientY: 260 });
+  assert.equal(rBypass.prevented, 0);
+  assert.equal(rBypass.stopped, 0);
+
+  // pointercancel resets swallowing even if pointerup never fires
+  insideComposer = false;
+  h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 2, clientX: 50, clientY: 50 });
+  h.dispatch('pointercancel');
+  insideComposer = true;
+  const afterCancel = h.dispatch('mousedown', { button: 2, clientX: 50, clientY: 50 });
+  assert.equal(afterCancel.prevented, 0, 'pointercancel reset swallowing');
+
+  // Direct callbacks onMarker / onComment
+  const comments = [];
+  const markers = [];
+  nit.onComment = (p) => comments.push(p);
+  nit.onMarker = (p) => markers.push(p);
+  insideComposer = false;
+  h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 2, clientX: 300, clientY: 400 });
+  h.dispatch('pointerup', { button: 2 });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].vx, 300);
+
+  // Keyboard isolation on window capture
+  const keys = [];
+  nit.onComposerKey = (e) => keys.push(e.key);
+  insideComposer = true;
+  const kDown = h.dispatch('keydown', { key: 'Escape' });
+  const kUp = h.dispatch('keyup', { key: 'Escape' });
+  const kPress = h.dispatch('keypress', { key: 'a' });
+  assert.deepEqual(keys, ['Escape'], 'only keydown triggers onComposerKey');
+  assert.equal(kDown.stopped, 1);
+  assert.equal(kUp.stopped, 1);
+  assert.equal(kPress.stopped, 1);
+
+  insideComposer = false;
+  const kPage = h.dispatch('keydown', { key: '/' });
+  assert.equal(kPage.stopped, 0, 'host page keystrokes are untouched');
 });

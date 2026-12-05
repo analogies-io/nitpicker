@@ -15,7 +15,7 @@ test('the pack holds the runtime under nitpicker-<version>/ and no test; python 
   const { out: zip } = await pack({ outDir: out });
   assert.equal(zip, join(out, `nitpicker-${version}.zip`));
   const names = unzip(readFileSync(zip)).map((f) => f.name);
-  for (const f of ['manifest.json', 'background.js', 'offscreen.js', 'offscreen.html', 'options.js', 'options.html', 'content.js', 'lib/zip.js', 'lib/config.js']) {
+  for (const f of ['manifest.json', 'background.js', 'offscreen.js', 'offscreen.html', 'options.js', 'options.html', 'content.js', 'lib/zip.js', 'lib/config.js', 'lib/composer.js']) {
     assert.ok(names.includes(`nitpicker-${version}/${f}`), f);
   }
   assert.deepEqual(names.filter((n) => n.endsWith('.mjs')), [], 'no .mjs file: tests and their harnesses stay out');
