@@ -1,5 +1,7 @@
 # Nitpicker
 
+[Polska wersja](README.pl.md)
+
 *You talk, you wave the cursor at things, and a coding agent finally learns what "this thing here" means.*
 
 **Status:** a personal project in use by its author. Treat it as useful, not as audited.
