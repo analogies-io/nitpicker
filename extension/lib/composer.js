@@ -365,6 +365,8 @@ export function createComposer({ onSave, onCancel, signal } = {}) {
     const mount = document.documentElement ?? document.body;
     if (!host.isConnected) mount.appendChild(host);
     state.open = true;
+    state.vx = vx;
+    state.vy = vy;
     state.targetHint = targetHint;
     state.meta = meta;
     targetEl.textContent = targetHint;
@@ -404,10 +406,14 @@ export function createComposer({ onSave, onCancel, signal } = {}) {
       return 'warned';
     }
     warningEl.hidden = true;
+    state.vx = vx;
+    state.vy = vy;
     state.targetHint = targetHint;
     state.meta = meta;
     targetEl.textContent = targetHint;
     targetEl.title = targetHint;
+    textarea.value = '';
+    syncSaveState();
     place(vx, vy);
     textarea.focus();
     return 'moved';
@@ -415,10 +421,11 @@ export function createComposer({ onSave, onCancel, signal } = {}) {
 
   function save() {
     const text = textarea.value.trim();
-    if (!text) return;
+    if (!text) return false;
     const payload = { vx: state.vx, vy: state.vy, targetHint: state.targetHint, meta: state.meta, text };
     close();
     onSave?.(payload);
+    return true;
   }
 
   function cancel() {
@@ -446,8 +453,7 @@ export function createComposer({ onSave, onCancel, signal } = {}) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       handledKeys.add(e);
       e.preventDefault();
-      save();
-      return true;
+      return save();
     }
     return false;
   }

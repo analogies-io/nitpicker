@@ -14,17 +14,27 @@
   // click or contextmenu to the page. Clicks that no pointer made (keyboard activation, el.click(), implicit form
   // submission) are never swallowed.
   let swallowing = false;
+  let endTimer = null;
+  const clearEndTimer = () => {
+    if (endTimer !== null) { clearTimeout(endTimer); endTimer = null; }
+  };
   const nit = { armed: false, modifier: null, pending: [], onMarker: null, onComment: null, isComposerEvent: null, onComposerKey: null };
   const comboOf = (e) => MODIFIER_ORDER.filter((_, i) => [e.ctrlKey, e.altKey, e.shiftKey, e.metaKey][i]).join('+');
 
   const CLICK_TYPES = ['click', 'auxclick', 'dblclick'];
-  const endGesture = () => setTimeout(() => { swallowing = false; }, 0); // after the click, auxclick, contextmenu and dblclick of the same release
+  const endGesture = () => {
+    clearEndTimer();
+    endTimer = setTimeout(() => { endTimer = null; swallowing = false; }, 0); // after the click, auxclick, contextmenu and dblclick of the same release
+  };
   for (const type of MARKER_EVENT_TYPES) {
     window.addEventListener(type, (e) => {
-      if (!nit.armed) { swallowing = false; return; }
-      if (!swallowing) {
-        if (nit.isComposerEvent?.(e)) return;
-        if (type === 'pointerdown') swallowing = comboOf(e) === nit.modifier;
+      if (!nit.armed) { clearEndTimer(); swallowing = false; return; }
+      if (type === 'pointerdown') {
+        clearEndTimer();
+        if (nit.isComposerEvent?.(e)) { swallowing = false; return; }
+        swallowing = comboOf(e) === nit.modifier;
+      } else if (!swallowing && nit.isComposerEvent?.(e)) {
+        return;
       }
       if (!swallowing) return;
       if (CLICK_TYPES.includes(type) && (!e.isTrusted || e.detail === 0)) return;
@@ -42,7 +52,7 @@
       }
     }, true);
   }
-  window.addEventListener('pointercancel', () => { swallowing = false; }, true);
+  window.addEventListener('pointercancel', () => { clearEndTimer(); swallowing = false; }, true);
 
   const closingKeys = new Set();
   for (const type of KEY_EVENT_TYPES) {
@@ -52,11 +62,19 @@
         e.stopImmediatePropagation();
         return;
       }
-      if (!nit.isComposerEvent?.(e)) return;
+      if (!nit.isComposerEvent?.(e)) {
+        if (type === 'keydown') closingKeys.delete(e.key);
+        return;
+      }
       if (type === 'keydown' && nit.onComposerKey?.(e)) closingKeys.add(e.key);
       e.stopImmediatePropagation();
     }, true);
   }
+  window.addEventListener('blur', () => {
+    clearEndTimer();
+    swallowing = false;
+    closingKeys.clear();
+  }, true);
 
   import(chrome.runtime.getURL('lib/recorder.js'))
     .then((m) => m.init(nit))

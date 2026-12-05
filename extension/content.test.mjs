@@ -15,7 +15,6 @@ test('content.js modifier order equals MODIFIER_ORDER of schema.js', () => {
 function loadContentScript() {
   const listeners = new Map();
   const src = readFileSync(new URL('./content.js', import.meta.url), 'utf8');
-  let capturedNit = null;
   const fakeWindow = {
     __nitpickerLoaded: false,
     addEventListener(type, fn, capture) {
@@ -29,6 +28,7 @@ function loadContentScript() {
     window: fakeWindow,
     chrome: { runtime: { getURL: (p) => `chrome-extension://self/${p}` } },
     setTimeout,
+    clearTimeout,
     Date,
     console,
   });
@@ -96,10 +96,15 @@ test('content.js routes left/right modifier clicks to marker/comment, respects !
   assert.equal(nit.pending[1].kind, 'marker');
   assert.deepEqual([nit.pending[1].vx, nit.pending[1].vy, nit.pending[1].button], [10, 20, 0]);
 
-  // When !swallowing and isComposerEvent is true, pointer/contextmenu inside composer is untouched
-  const rBypass = h.dispatch('contextmenu', { button: 2, clientX: 150, clientY: 260 });
-  assert.equal(rBypass.prevented, 0);
-  assert.equal(rBypass.stopped, 0);
+  // When !swallowing and isComposerEvent is true, even a modifier pointerdown inside composer is untouched
+  insideComposer = true;
+  const rBypassDown = h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 2, clientX: 150, clientY: 260 });
+  assert.equal(rBypassDown.prevented, 0);
+  assert.equal(rBypassDown.stopped, 0);
+  assert.equal(nit.pending.length, 2, 'modifier pointerdown inside composer did not trigger');
+  const rBypassCtx = h.dispatch('contextmenu', { button: 2, clientX: 150, clientY: 260 });
+  assert.equal(rBypassCtx.prevented, 0);
+  assert.equal(rBypassCtx.stopped, 0);
 
   // pointercancel resets swallowing even if pointerup never fires
   insideComposer = false;
@@ -109,31 +114,87 @@ test('content.js routes left/right modifier clicks to marker/comment, respects !
   const afterCancel = h.dispatch('mousedown', { button: 2, clientX: 50, clientY: 50 });
   assert.equal(afterCancel.prevented, 0, 'pointercancel reset swallowing');
 
-  // Direct callbacks onMarker / onComment
+  // Missed pointerup: a new plain pointerdown on composer or host page resets swallowing (no swallow, no phantom trigger)
   const comments = [];
   const markers = [];
   nit.onComment = (p) => comments.push(p);
   nit.onMarker = (p) => markers.push(p);
+
   insideComposer = false;
   h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 2, clientX: 300, clientY: 400 });
-  h.dispatch('pointerup', { button: 2 });
-  await new Promise((r) => setTimeout(r, 10));
   assert.equal(comments.length, 1);
-  assert.equal(comments[0].vx, 300);
-
-  // Keyboard isolation on window capture
-  const keys = [];
-  nit.onComposerKey = (e) => keys.push(e.key);
+  // No pointerup! Next plain pointerdown inside composer resets swallowing and bypasses
   insideComposer = true;
-  const kDown = h.dispatch('keydown', { key: 'Escape' });
-  const kUp = h.dispatch('keyup', { key: 'Escape' });
-  const kPress = h.dispatch('keypress', { key: 'a' });
-  assert.deepEqual(keys, ['Escape'], 'only keydown triggers onComposerKey');
-  assert.equal(kDown.stopped, 1);
-  assert.equal(kUp.stopped, 1);
-  assert.equal(kPress.stopped, 1);
+  const plainComposerDown = h.dispatch('pointerdown', { button: 0, clientX: 310, clientY: 410 });
+  assert.equal(plainComposerDown.prevented, 0, 'plain pointerdown on composer after missed pointerup is not swallowed');
+  assert.equal(plainComposerDown.stopped, 0);
+  const plainComposerUp = h.dispatch('pointerup', { button: 0, clientX: 310, clientY: 410 });
+  assert.equal(plainComposerUp.prevented, 0);
 
+  // Missed pointerup followed by plain pointerdown on host page resets swallowing
   insideComposer = false;
-  const kPage = h.dispatch('keydown', { key: '/' });
-  assert.equal(kPage.stopped, 0, 'host page keystrokes are untouched');
+  h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 0, clientX: 15, clientY: 25 });
+  assert.equal(markers.length, 1);
+  const plainHostDown = h.dispatch('pointerdown', { button: 0, clientX: 40, clientY: 50 });
+  assert.equal(plainHostDown.prevented, 0, 'plain pointerdown on host page after missed pointerup is not swallowed');
+  assert.equal(plainHostDown.stopped, 0);
+  assert.equal(markers.length, 1, 'no phantom marker');
+  assert.equal(comments.length, 1, 'no phantom comment');
+
+  // Pending endGesture timer is cancelled if a new modifier pointerdown starts immediately
+  h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 0, clientX: 20, clientY: 20 });
+  h.dispatch('pointerup', { button: 0, clientX: 20, clientY: 20 }); // schedules endGesture timer
+  h.dispatch('pointerdown', { ctrlKey: true, shiftKey: true, button: 2, clientX: 25, clientY: 25 }); // cancels old endGesture timer
+  await new Promise((r) => setTimeout(r, 15));
+  const stillSwallowing = h.dispatch('contextmenu', { button: 2, clientX: 25, clientY: 25 });
+  assert.equal(stillSwallowing.prevented, 1, 'old endGesture timer did not clear new gesture swallowing');
+  h.dispatch('blur');
+  const afterBlurDown = h.dispatch('mousedown', { button: 0, clientX: 25, clientY: 25 });
+  assert.equal(afterBlurDown.prevented, 0, 'window blur cleared swallowing');
+
+  // Keyboard isolation + closingKeys lifecycle
+  let shouldClose = false;
+  const keys = [];
+  nit.onComposerKey = (e) => {
+    keys.push(e.key);
+    if (shouldClose) {
+      insideComposer = false; // simulates synchronous unmount on Escape / non-empty Ctrl+Enter
+      return true;
+    }
+    return false;
+  };
+
+  insideComposer = true;
+  // Empty Ctrl+Enter returns false: 'Enter' keyup after unmount/exit must NOT be swallowed via closingKeys
+  const emptyEnter = h.dispatch('keydown', { key: 'Enter', ctrlKey: true });
+  assert.equal(emptyEnter.stopped, 1);
+  insideComposer = false;
+  const afterEmptyUp = h.dispatch('keyup', { key: 'Enter' });
+  assert.equal(afterEmptyUp.stopped, 0, 'empty Ctrl+Enter did not add Enter to closingKeys');
+
+  // Non-empty Ctrl+Enter returns true: immediate keyup after unmount IS swallowed
+  insideComposer = true;
+  shouldClose = true;
+  const saveDown = h.dispatch('keydown', { key: 'Enter', ctrlKey: true });
+  assert.equal(saveDown.stopped, 1);
+  assert.equal(insideComposer, false);
+  const saveUp = h.dispatch('keyup', { key: 'Enter' });
+  assert.equal(saveUp.stopped, 1, 'closingKeys swallowed Enter keyup after save');
+
+  // window blur clears closingKeys so later host keyup is untouched
+  insideComposer = true;
+  h.dispatch('keydown', { key: 'Escape' });
+  h.dispatch('blur');
+  const escUpAfterBlur = h.dispatch('keyup', { key: 'Escape' });
+  assert.equal(escUpAfterBlur.stopped, 0, 'blur cleared closingKeys');
+
+  // Fresh host keydown clears any stale closingKeys entry
+  insideComposer = true;
+  h.dispatch('keydown', { key: 'Escape' });
+  const hostDown = h.dispatch('keydown', { key: 'Escape' });
+  assert.equal(hostDown.stopped, 0);
+  const hostUp = h.dispatch('keyup', { key: 'Escape' });
+  assert.equal(hostUp.stopped, 0, 'fresh host keydown cleared stale closingKeys entry');
+
+  assert.deepEqual(keys, ['Enter', 'Enter', 'Escape', 'Escape']);
 });

@@ -126,8 +126,14 @@ test('composer re-trigger while empty moves silently; Esc cancels; commitAndClos
   const { browser, page } = await openComposerPage();
   try {
     await page.evaluate(() => window.__composer.trigger({ vx: 50, vy: 50, targetHint: 'button "First"', meta: { id: 1 } }));
+    await page.keyboard.type('   \n  ');
     const moved = await page.evaluate(() => window.__composer.trigger({ vx: 200, vy: 150, targetHint: 'button "Second"', meta: { id: 2 } }));
     assert.equal(moved, 'moved');
+    assert.equal(
+      await page.evaluate(() => document.querySelector('[data-nitpicker-ui="composer"]').shadowRoot.querySelector('.np-textarea').value),
+      '',
+      'whitespace-only re-trigger clears textarea value',
+    );
     assert.equal(
       await page.evaluate(() => document.querySelector('[data-nitpicker-ui="composer"]').shadowRoot.querySelector('.np-target').textContent),
       'button "Second"',

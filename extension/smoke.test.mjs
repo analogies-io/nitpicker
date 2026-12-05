@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -592,6 +592,25 @@ test('comments-only session (no mic, >35 s idle survival) validates and runs cle
     assert.equal(cols[0], 'c001');
     assert.equal(cols[7], 'crops/c001.png');
     assert.equal(cols[9], 'Przycisk jest za blisko. Add 16px spacing.');
+
+    // Verify bin/replay end-to-end on the comments-only bundle (async spawn so the local HTTP server stays responsive)
+    const fromSec = Math.floor(comments[0].submittedT / 1000);
+    const toSec = Math.ceil((comments[0].submittedT + 500) / 1000);
+    const replayRes = await new Promise((resolve) => {
+      const p = spawn(join(ROOT, 'bin/replay'), [unpackedDir, '--from', String(fromSec), '--to', String(toSec)], {
+        env: { ...procEnv, NITPICKER_NO_SANDBOX: '1' },
+        timeout: 60000,
+      });
+      let stdout = '';
+      let stderr = '';
+      p.stdout.on('data', (d) => { stdout += d; });
+      p.stderr.on('data', (d) => { stderr += d; });
+      p.on('close', (status) => resolve({ status, stdout, stderr }));
+    });
+    assert.equal(replayRes.status, 0, replayRes.stderr);
+    const replayOut = JSON.parse(replayRes.stdout);
+    assert.deepEqual(replayOut.warnings, []);
+    assert.equal(existsSync(replayOut.screenshot), true);
   } finally {
     await context.close();
     server.close();
