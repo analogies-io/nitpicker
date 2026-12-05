@@ -1,5 +1,5 @@
 // Holds the session: records audio, buffers every record in memory, zips the bundle on stop and hands it to the service worker to download.
-import { MSG, RECORDER_TIMESLICE_MS, BITRATE, AUDIO_MIME, STOP_TIMEOUT_MS } from './lib/config.js';
+import { MSG, RECORDER_TIMESLICE_MS, BITRATE, AUDIO_MIME, STOP_TIMEOUT_MS, KEEPALIVE_INTERVAL_MS } from './lib/config.js';
 import { openMic } from './lib/audio.js';
 import { createSessionBuffer } from './lib/session.js';
 import { toKeyframeImage } from './lib/keyframe-image.js';
@@ -7,7 +7,7 @@ import { bundleName } from './lib/bundle-name.js';
 import { zipStore } from './lib/zip.js';
 import { fromContentScript, REFUSED } from './lib/sender.js';
 
-let session = null; // { rec, stream, chunks, buffer, audioStartEpochMs, channelCount, startUrl, modifier, testMode }
+let session = null; // { rec, stream, chunks, buffer, audioStartEpochMs, channelCount, recordVoice, keepaliveBlobUrl, keepaliveTimer, startUrl, modifier, testMode, extensionVersion }
 // The last stop: { name, files, audioStartEpochMs, saved }. Kept until the next stop so a failed download can be repeated
 // (MSG.SAVE_BUNDLE) and for the test hook; lost when the offscreen document goes away.
 let lastBundle = null;
@@ -21,6 +21,19 @@ const toBase64 = async (data) => {
 };
 
 async function start(msg) {
+  if (msg.recordVoice === false) {
+    const audioStartEpochMs = Date.now();
+    const keepaliveBlobUrl = URL.createObjectURL(new Blob([]));
+    const keepaliveTimer = setInterval(() => {
+      chrome.runtime.sendMessage({ type: MSG.KEEPALIVE }).catch(() => {});
+    }, KEEPALIVE_INTERVAL_MS);
+    session = {
+      rec: null, stream: null, chunks: [], buffer: createSessionBuffer(), audioStartEpochMs,
+      channelCount: null, recordVoice: false, keepaliveBlobUrl, keepaliveTimer,
+      startUrl: msg.startUrl, modifier: msg.modifier, testMode: msg.testMode, extensionVersion: msg.extensionVersion,
+    };
+    return { ok: true, audioStartEpochMs };
+  }
   let mic = null;
   try {
     mic = await openMic();
@@ -33,7 +46,11 @@ async function start(msg) {
     });
     rec.start(RECORDER_TIMESLICE_MS);
     const audioStartEpochMs = await started;
-    session = { rec, stream, chunks, buffer: createSessionBuffer(), audioStartEpochMs, channelCount, startUrl: msg.startUrl, modifier: msg.modifier, testMode: msg.testMode, extensionVersion: msg.extensionVersion };
+    session = {
+      rec, stream, chunks, buffer: createSessionBuffer(), audioStartEpochMs, channelCount,
+      recordVoice: true, keepaliveBlobUrl: null, keepaliveTimer: null,
+      startUrl: msg.startUrl, modifier: msg.modifier, testMode: msg.testMode, extensionVersion: msg.extensionVersion,
+    };
     return { ok: true, audioStartEpochMs };
   } catch (e) {
     mic?.stream.getTracks().forEach((t) => t.stop()); // the microphone indicator must go off when the start failed
@@ -59,19 +76,27 @@ async function stop(msg) {
   if (!session) return { ok: false, error: 'no session' };
   const s = session;
   session = null;
-  const how = await settleRecorder(s.rec);
-  if (how !== 'stopped') console.warn('[nitpicker] recorder ended with', how, '; the audio recorded so far is kept');
-  s.stream.getTracks().forEach((t) => t.stop());
+  if (s.keepaliveTimer !== null && s.keepaliveTimer !== undefined) clearInterval(s.keepaliveTimer);
+  if (s.keepaliveBlobUrl) URL.revokeObjectURL(s.keepaliveBlobUrl);
+  let audioMeta = null;
+  let audioBlob = null;
+  if (s.rec !== null) {
+    const how = await settleRecorder(s.rec);
+    if (how !== 'stopped') console.warn('[nitpicker] recorder ended with', how, '; the audio recorded so far is kept');
+    s.stream.getTracks().forEach((t) => t.stop());
+    audioMeta = { file: 'audio.webm', mimeType: s.rec.mimeType || AUDIO_MIME, bitsPerSecond: s.rec.audioBitsPerSecond || BITRATE, channelCount: s.channelCount };
+    audioBlob = new Blob(s.chunks, { type: 'audio/webm' });
+  }
   await Promise.allSettled([...converting]);
   const name = bundleName(s.audioStartEpochMs, s.startUrl);
   const sessionJson = {
     version: 1, id: name, startedAt: new Date(s.audioStartEpochMs).toISOString(), audioStartEpochMs: s.audioStartEpochMs,
     durationMs: msg.durationMs,
-    audio: { file: 'audio.webm', mimeType: s.rec.mimeType || AUDIO_MIME, bitsPerSecond: s.rec.audioBitsPerSecond || BITRATE, channelCount: s.channelCount },
+    audio: audioMeta,
     lang: navigator.language, userAgent: navigator.userAgent, startUrl: s.startUrl, markerModifier: s.modifier,
     extensionVersion: s.extensionVersion, // the offscreen document has no chrome.runtime.getManifest
   };
-  const { files, errors } = s.buffer.build(sessionJson, new Blob(s.chunks, { type: 'audio/webm' }));
+  const { files, errors } = s.buffer.build(sessionJson, audioBlob);
   lastBundle = { name, files, audioStartEpochMs: s.audioStartEpochMs, saved: false };
   if (s.testMode) return { ok: true, name, errors };
   try {

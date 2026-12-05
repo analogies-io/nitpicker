@@ -10,14 +10,15 @@ export const PROBLEM = {
 const seen = (url) => (url === undefined || url === null ? 'no tab' : url === '' ? 'a tab without URL' : `${url.split(':')[0]}:`);
 export const isPage = (url) => /^(https?|file):/.test(url ?? '');
 
-export function setupProblem({ micGranted }) {
-  if (!micGranted) return { kind: PROBLEM.MIC, message: 'Recording did not start: grant the microphone' };
+export function setupProblem({ micGranted, recordVoice = true }) {
+  if (recordVoice === false) return null;
+  if (!micGranted) return { kind: PROBLEM.MIC, message: 'Recording did not start: grant the microphone or switch to comments-only in Options' };
   return null;
 }
 
-export function startProblem({ testMode, micGranted, url }) {
+export function startProblem({ testMode, micGranted, recordVoice = true, url }) {
   if (!testMode) {
-    const problem = setupProblem({ micGranted });
+    const problem = setupProblem({ micGranted, recordVoice });
     if (problem) return problem;
   }
   if (!isPage(url)) return { kind: PROBLEM.NOT_A_PAGE, message: `Open the page you want to record, then start (saw ${seen(url)})` };

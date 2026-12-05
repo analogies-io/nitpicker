@@ -28,12 +28,15 @@ function makeChrome({ tabsGetTicks = 2, recStartMs = 50, captureMs = 0 } = {}) {
   });
   const sent = [];
   const downloads = [];
+  const badges = [];
+  const titles = [];
+  const offscreenCreates = [];
   const listeners = { msg: null, click: null, cmd: null };
   const tab = { id: 1, url: 'https://site.example/', active: true, windowId: 1 };
   const chrome = {
-    _data: data, _sent: sent, _downloads: downloads, _listeners: listeners,
+    _data: data, _sent: sent, _downloads: downloads, _badges: badges, _titles: titles, _offscreenCreates: offscreenCreates, _listeners: listeners,
     storage: { session: area('session'), local: area('local') },
-    action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {}, setTitle: async () => {}, onClicked: { addListener: (f) => { listeners.click = f; } } },
+    action: { setBadgeText: async ({ text }) => { badges.push(text); }, setBadgeBackgroundColor: async () => {}, setTitle: async ({ title }) => { titles.push(title); }, onClicked: { addListener: (f) => { listeners.click = f; } } },
     commands: { onCommand: { addListener: (f) => { listeners.cmd = f; } } },
     runtime: {
       getManifest: () => ({ version: '0.1.0', action: { default_title: 't' } }),
@@ -48,7 +51,7 @@ function makeChrome({ tabsGetTicks = 2, recStartMs = 50, captureMs = 0 } = {}) {
         return true;
       },
     },
-    offscreen: { hasDocument: async () => true, createDocument: async () => {} },
+    offscreen: { hasDocument: async () => true, createDocument: async (opts) => { offscreenCreates.push(opts); } },
     downloads: {
       download: async (o) => { downloads.push(o); return 7; },
       onChanged: { addListener: () => {}, removeListener: () => {} },

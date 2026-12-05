@@ -129,3 +129,66 @@ test('control messages from a content script are refused; its records and a HELL
   const files = await ask({ type: MSG.TEST_BUNDLE });
   assert.ok(files.files.length > 0, 'the extension itself can still read the last bundle');
 });
+
+test('comments-only mode skips openMic, sets audio: null, omits audio.webm, and cleans up keepalive blob & interval on stop', { timeout: 5000 }, async () => {
+  reset();
+  const origGetUserMedia = globalThis.navigator.mediaDevices.getUserMedia;
+  const origCreateObjectURL = URL.createObjectURL;
+  const origRevokeObjectURL = URL.revokeObjectURL;
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  let micCalls = 0;
+  const createdUrls = [];
+  const revokedUrls = [];
+  const intervals = [];
+  const clearedIntervals = [];
+
+  globalThis.navigator.mediaDevices.getUserMedia = async () => { micCalls++; return origGetUserMedia(); };
+  URL.createObjectURL = (blob) => { const u = origCreateObjectURL(blob); createdUrls.push(u); return u; };
+  URL.revokeObjectURL = (u) => { revokedUrls.push(u); return origRevokeObjectURL(u); };
+  globalThis.setInterval = (fn, ms, ...rest) => {
+    const id = origSetInterval(fn, ms, ...rest);
+    intervals.push({ id, fn, ms });
+    return id;
+  };
+  globalThis.clearInterval = (id) => { clearedIntervals.push(id); return origClearInterval(id); };
+
+  try {
+    const startReply = await ask({ ...startMsg, recordVoice: false });
+    assert.equal(startReply.ok, true);
+    assert.equal(micCalls, 0, 'openMic is never called in comments-only mode');
+    assert.equal(createdUrls.length, 1, 'keepalive Blob URL created');
+    assert.equal(intervals.length, 1, 'keepalive interval started');
+    assert.equal(intervals[0].ms, 20000);
+
+    // Trigger the keepalive callback manually and verify it sends MSG.KEEPALIVE
+    intervals[0].fn();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(sent.filter((m) => m.type === MSG.KEEPALIVE).length, 1);
+
+    await replied({
+      type: MSG.RECORD,
+      file: 'events',
+      record: { t: 100, page: 1, k: 'comment', n: 0, vx: 10, vy: 20, stack: [], text: 'hello' },
+    }, contentScript);
+
+    const stopReply = await ask({ type: MSG.REC_STOP, durationMs: 1200 });
+    assert.equal(stopReply.ok, true, JSON.stringify(stopReply));
+    assert.deepEqual(stopReply.errors, []);
+    assert.equal(tracksStopped, 0);
+    assert.ok(clearedIntervals.includes(intervals[0].id), 'keepalive interval cleared in stop()');
+    assert.ok(revokedUrls.includes(createdUrls[0]), 'keepalive Blob URL revoked in stop()');
+
+    const { files } = await ask({ type: MSG.TEST_BUNDLE });
+    assert.equal(files.find((f) => f.path === 'audio.webm'), undefined, 'audio.webm omitted');
+    const sessionJson = JSON.parse(files.find((f) => f.path === 'session.json').text);
+    assert.equal(sessionJson.audio, null);
+    assert.equal(typeof sessionJson.audioStartEpochMs, 'number');
+  } finally {
+    globalThis.navigator.mediaDevices.getUserMedia = origGetUserMedia;
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+  }
+});

@@ -12,7 +12,14 @@ test('a granted microphone and a web page: nothing stops the start, with no fold
 test('a missing microphone grant stops the start', () => {
   const p = startProblem({ ...base, micGranted: false });
   assert.equal(p.kind, PROBLEM.MIC);
-  assert.equal(p.message, 'Recording did not start: grant the microphone');
+  assert.equal(p.message, 'Recording did not start: grant the microphone or switch to comments-only in Options');
+});
+
+test('comments-only mode (recordVoice: false) requires no microphone grant, but still checks the page URL', () => {
+  assert.equal(setupProblem({ micGranted: false, recordVoice: false }), null);
+  assert.equal(startProblem({ ...base, micGranted: false, recordVoice: false }), null);
+  const badUrl = startProblem({ ...base, micGranted: false, recordVoice: false, url: 'chrome://newtab/' });
+  assert.equal(badUrl.kind, PROBLEM.NOT_A_PAGE);
 });
 
 test('only http, https and file pages can be recorded', () => {

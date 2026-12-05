@@ -27,7 +27,11 @@ async function badge(text) {
 
 async function ensureOffscreen() {
   if (await chrome.offscreen.hasDocument()) return;
-  await chrome.offscreen.createDocument({ url: OFFSCREEN_URL, reasons: ['USER_MEDIA'], justification: 'Record microphone audio for the session' });
+  await chrome.offscreen.createDocument({
+    url: OFFSCREEN_URL,
+    reasons: ['USER_MEDIA', 'BLOBS'],
+    justification: 'Record microphone audio and zip the session bundle',
+  });
 }
 
 // The toolbar button's title carries the message of an error (the badge only says ERR); a clean state restores the manifest's title.
@@ -57,18 +61,29 @@ async function start(eventTab) {
 
 async function beginSession(eventTab) {
   const testMode = Boolean(await local(KEYS.TEST_MODE));
+  const recordVoice = (await local(KEYS.RECORD_VOICE)) ?? true;
   let active = eventTab?.id !== undefined ? eventTab : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
   if (active && !active.url) active = await chrome.tabs.get(active.id).catch(() => active);
-  const problem = startProblem({ testMode, micGranted: Boolean(await local(KEYS.MIC_GRANTED)), url: active?.url });
+  const problem = startProblem({ testMode, micGranted: Boolean(await local(KEYS.MIC_GRANTED)), recordVoice, url: active?.url });
   if (problem) return refuse(problem);
   await ensureOffscreen();
   const modifier = (await local(KEYS.MARKER_MODIFIER)) || DEFAULT_MARKER_MODIFIER;
-  const reply = await chrome.runtime.sendMessage({ type: MSG.REC_START, startUrl: active?.url ?? '', modifier, testMode, extensionVersion: chrome.runtime.getManifest().version });
+  const reply = await chrome.runtime.sendMessage({
+    type: MSG.REC_START, startUrl: active?.url ?? '', modifier, testMode, recordVoice,
+    extensionVersion: chrome.runtime.getManifest().version,
+  });
   if (!reply?.ok) return fail(`recording did not start: ${reply?.error}`);
-  await chrome.storage.session.set({ [KEYS.SESSION]: { recording: true, audioStartEpochMs: reply.audioStartEpochMs, pageCounter: 0, lastKeyframeAt: 0, modifier, tabs: active ? [active.id] : [], preexisting: (await chrome.tabs.query({})).map((t) => t.id) } });
+  await chrome.storage.session.set({
+    [KEYS.SESSION]: {
+      recording: true, audioStartEpochMs: reply.audioStartEpochMs, pageCounter: 0, lastKeyframeAt: 0,
+      modifier, recordVoice, tabs: active ? [active.id] : [], preexisting: (await chrome.tabs.query({})).map((t) => t.id),
+    },
+  });
   await chrome.storage.session.remove(KEYS.START_PROBLEM);
-  await resetTitle();
-  await badge('REC');
+  await setTitle(recordVoice
+    ? 'Nitpicker: recording (voice + comments) — click to stop'
+    : 'Nitpicker: recording (comments only) — click to stop');
+  await badge(recordVoice ? 'REC' : 'TXT');
   return active;
 }
 
@@ -203,6 +218,9 @@ const HANDLERS = {
   async [MSG.SAVE_AGAIN]() {
     if (!(await chrome.offscreen.hasDocument())) return { ok: false, error: 'nothing to save (the recording is gone)' };
     return chrome.runtime.sendMessage({ type: MSG.SAVE_BUNDLE });
+  },
+  async [MSG.KEEPALIVE]() {
+    return true;
   },
   async [MSG.TOGGLE](msg) {
     await toggle(msg.tab);
