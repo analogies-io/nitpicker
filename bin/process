@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // bin/process <bundle-dir | bundle.zip> [--min-dwell ms] [--min-prob p] [--language code|auto]: validate, transcribe if
-// words.json is missing, then rewrite transcript.md and crops/.
+// audio is present and words.json is missing, then rewrite transcript.md and crops/.
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readBundle, formatError } from '../lib/bundle.js';
